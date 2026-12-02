@@ -96,7 +96,7 @@ func NewServerWithOptions(serverName, version string, opts ...Option) (*Last9MCP
 
 	tracerProvider, meterProvider := instrumentationProviders(tp, mp)
 	tracer := tracerProvider.Tracer(serverName)
-	inst, err := initInstruments(meterProvider.Meter(serverName))
+	inst, err := initInstruments(meterProvider.Meter(serverName), cfg.legacyTelemetry)
 	if err != nil {
 		return nil, fmt.Errorf("initializing metric instruments: %w", err)
 	}

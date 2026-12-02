@@ -1,6 +1,11 @@
 package mcp
 
-import "go.opentelemetry.io/otel/attribute"
+import (
+	"context"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel/attribute"
+)
 
 // Semantic convention attribute keys.
 //
@@ -10,6 +15,9 @@ import "go.opentelemetry.io/otel/attribute"
 // mcp.* keys are MCP-specific extensions that mirror and extend the GenAI
 // conventions with protocol-level detail.
 var (
+	// MCP semantic conventions pinned to OpenTelemetry semconv v1.41.0.
+	keyMCPMethodName      = attribute.Key("mcp.method.name")
+	keyMCPProtocolVersion = attribute.Key("mcp.protocol.version")
 	// GenAI standard keys
 	keyGenAISystem        = attribute.Key("gen_ai.system")
 	keyGenAIOperationName = attribute.Key("gen_ai.operation.name")
@@ -57,6 +65,35 @@ var (
 // gen_ai.system value for MCP.
 const genAISystem = "mcp"
 
+type protocolVersionContextKey struct{}
+
+func requestProtocolVersion(req sdkmcp.Request) string {
+	if req == nil {
+		return ""
+	}
+	if r, ok := req.(interface{ ProtocolVersion() string }); ok {
+		return r.ProtocolVersion()
+	}
+	if params := req.GetParams(); params != nil {
+		if initialize, ok := params.(*sdkmcp.InitializeParams); ok {
+			return initialize.ProtocolVersion
+		}
+		if version, ok := params.GetMeta()[sdkmcp.MetaKeyProtocolVersion].(string); ok {
+			return version
+		}
+	}
+	return ""
+}
+
+func protocolVersionFromTelemetryContext(ctx context.Context) string {
+	version, _ := ctx.Value(protocolVersionContextKey{}).(string)
+	return version
+}
+
+func semanticSpanAttrs(ctx context.Context, method string) []attribute.KeyValue {
+	return operationAttrs(method, protocolVersionFromTelemetryContext(ctx))
+}
+
 // MCP method strings as received in the receiving middleware.
 const (
 	opToolsCall          = "tools/call"
@@ -89,10 +126,10 @@ const (
 )
 
 // spanName returns the canonical OTel span name "mcp {operation}".
-func spanName(operation string) string { return "mcp " + operation }
+func spanName(operation string) string { return operation + " mcp" }
 
 // toolSpanName returns the canonical span name "mcp tools/call {tool_name}".
-func toolSpanName(name string) string { return "mcp tools/call " + name }
+func toolSpanName(name string) string { return opToolsCall + " " + name }
 
 // promptGetSpanName returns the canonical span name "mcp prompts/get {prompt_name}".
-func promptGetSpanName(name string) string { return "mcp prompts/get " + name }
+func promptGetSpanName(name string) string { return opPromptsGet + " " + name }
