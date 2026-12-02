@@ -4,8 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -160,6 +162,71 @@ func TestUntargetedSpanNameIsMethod(t *testing.T) {
 	if got, want := spanName(opResourcesRead), "resources/read"; got != want {
 		t.Fatalf("span name = %q, want %q", got, want)
 	}
+}
+
+func TestOperationDurationConditionalAttributes(t *testing.T) {
+	tests := []struct {
+		name        string
+		method      string
+		req         sdkmcp.Request
+		result      sdkmcp.Result
+		err         error
+		wantKey     string
+		wantValue   string
+		wantErrType string
+	}{
+		{name: "tool success", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{}, wantKey: "gen_ai.tool.name", wantValue: "weather"},
+		{name: "tool IsError", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{IsError: true}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: errTypeUser},
+		{name: "tool JSON-RPC error", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: "-32602"},
+		{name: "prompt success", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, result: &sdkmcp.GetPromptResult{}, wantKey: "gen_ai.prompt.name", wantValue: "summary"},
+	}
+	for _, side := range []string{"server", "client"} {
+		for _, tt := range tests {
+			t.Run(side+"/"+tt.name, func(t *testing.T) {
+				reader := sdkmetric.NewManualReader()
+				otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+				next := func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) { return tt.result, tt.err }
+				var invoke sdkmcp.MethodHandler
+				metricName := "mcp." + side + ".operation.duration"
+				if side == "server" {
+					s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = s.requestMiddleware(next)
+				} else {
+					c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = c.clientMiddleware(next)
+				}
+				_, _ = invoke(context.Background(), tt.method, tt.req)
+				attrs := operationDurationAttrsForTest(t, reader, metricName)
+				requireAttr(t, attrs, attribute.Key(tt.wantKey), tt.wantValue)
+				if tt.wantErrType != "" {
+					requireAttr(t, attrs, attribute.Key("error.type"), tt.wantErrType)
+				}
+			})
+		}
+	}
+}
+
+func operationDurationAttrsForTest(t *testing.T, reader *sdkmetric.ManualReader, name string) []attribute.KeyValue {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == name {
+				return m.Data.(metricdata.Histogram[float64]).DataPoints[0].Attributes.ToSlice()
+			}
+		}
+	}
+	t.Fatalf("missing %s", name)
+	return nil
 }
 
 func equalFloat64s(a, b []float64) bool {

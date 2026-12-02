@@ -161,13 +161,13 @@ func (c *Last9MCPClient) Shutdown(ctx context.Context) error {
 // Client. It fires before every outgoing RPC, dispatching to operation-specific
 // handlers that create spans and record metrics.
 func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
-	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (result sdkmcp.Result, err error) {
 		protocolVersion := c.requestProtocolVersion(req)
 		ctx = context.WithValue(ctx, protocolVersionContextKey{}, protocolVersion)
 		if c.cfg.instrumented(method) {
 			start := time.Now()
 			defer func() {
-				c.inst.clientOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationAttrs(method, protocolVersion)...))
+				c.inst.clientOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationDurationAttrs(method, protocolVersion, req, result, err)...))
 			}()
 		}
 		if !c.cfg.instrumented(method) {

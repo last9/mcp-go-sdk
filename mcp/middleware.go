@@ -34,13 +34,13 @@ func finalizeSpan(span trace.Span, err error) {
 // server. It dispatches each method to an operation-specific handler that
 // creates the correct span, records metrics, and emits structured log records.
 func (s *Last9MCPServer) requestMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
-	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (result sdkmcp.Result, err error) {
 		protocolVersion := requestProtocolVersion(req)
 		ctx = context.WithValue(ctx, protocolVersionContextKey{}, protocolVersion)
 		if s.cfg.instrumented(method) {
 			start := time.Now()
 			defer func() {
-				s.inst.serverOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationAttrs(method, protocolVersion)...))
+				s.inst.serverOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationDurationAttrs(method, protocolVersion, req, result, err)...))
 			}()
 		}
 		// initialize is special: it sets up the client session before any

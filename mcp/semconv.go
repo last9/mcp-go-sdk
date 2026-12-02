@@ -2,7 +2,11 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strconv"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -22,6 +26,7 @@ var (
 	keyGenAISystem        = attribute.Key("gen_ai.system")
 	keyGenAIOperationName = attribute.Key("gen_ai.operation.name")
 	keyGenAIToolName      = attribute.Key("gen_ai.tool.name")
+	keyGenAIPromptName    = attribute.Key("gen_ai.prompt.name")
 	keyGenAIToolCallID    = attribute.Key("gen_ai.tool.call.id")
 	keyGenAIRequestModel  = attribute.Key("gen_ai.request.model")
 
@@ -60,6 +65,7 @@ var (
 	keyMCPOperationStatus = attribute.Key("mcp.operation.status")
 	keyMCPErrorType       = attribute.Key("mcp.error.type")
 	keyMCPErrorMessage    = attribute.Key("mcp.error.message")
+	keyErrorType          = attribute.Key("error.type")
 )
 
 // gen_ai.system value for MCP.
@@ -92,6 +98,42 @@ func protocolVersionFromTelemetryContext(ctx context.Context) string {
 
 func semanticSpanAttrs(ctx context.Context, method string) []attribute.KeyValue {
 	return operationAttrs(method, protocolVersionFromTelemetryContext(ctx))
+}
+
+func operationDurationAttrs(method, protocolVersion string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
+	attrs := operationAttrs(method, protocolVersion)
+	if req != nil && req.GetParams() != nil {
+		switch params := req.GetParams().(type) {
+		case *sdkmcp.CallToolParamsRaw:
+			if params.Name != "" {
+				attrs = append(attrs, keyGenAIToolName.String(params.Name))
+			}
+		case *sdkmcp.GetPromptParams:
+			if params.Name != "" {
+				attrs = append(attrs, keyGenAIPromptName.String(params.Name))
+			}
+		}
+	}
+	if errorType := operationErrorType(method, result, err); errorType != "" {
+		attrs = append(attrs, keyErrorType.String(errorType))
+	}
+	return attrs
+}
+
+func operationErrorType(method string, result sdkmcp.Result, err error) string {
+	if err != nil {
+		var rpcErr *jsonrpc.Error
+		if errors.As(err, &rpcErr) {
+			return strconv.FormatInt(rpcErr.Code, 10)
+		}
+		return fmt.Sprintf("%T", err)
+	}
+	if method == opToolsCall {
+		if success, _, errorType, _ := classifyToolResult(result, nil); !success {
+			return errorType
+		}
+	}
+	return ""
 }
 
 // MCP method strings as received in the receiving middleware.
