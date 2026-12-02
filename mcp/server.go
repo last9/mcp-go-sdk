@@ -102,8 +102,9 @@ func NewServerWithOptions(serverName, version string, opts ...Option) (*Last9MCP
 	}
 
 	info := &sdkmcp.Implementation{Name: serverName, Version: version}
+	serverOptions := &sdkmcp.ServerOptions{SetCacheable: cfg.setCacheable}
 	s := &Last9MCPServer{
-		Server:         sdkmcp.NewServer(info, nil),
+		Server:         sdkmcp.NewServer(info, serverOptions),
 		serverName:     serverName,
 		serverVersion:  version,
 		tracer:         tracer,

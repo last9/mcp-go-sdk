@@ -175,6 +175,12 @@ server, err := mcp.NewServerWithOptions("my-server", "1.0.0",
     // How long before we consider a session idle
     mcp.WithSessionTimeout(15 * time.Minute),
 
+    // Set cache hints on cacheable protocol results
+    mcp.WithSetCacheable(func(ctx context.Context, req sdkmcp.Request, c *sdkmcp.Cacheable) {
+        c.TTLMs = 60_000
+        c.CacheScope = "private"
+    }),
+
     // Minimum severity that gets exported to OTel Logs
     mcp.WithLogLevel(slog.LevelWarn),
 )
