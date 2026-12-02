@@ -409,13 +409,8 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 	s.inst.resourceDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(keyMCPOperationStatus.String(statusError), keyMCPErrorType.String(errTypeSystem))
-	} else {
-		span.SetStatus(codes.Ok, "")
-		span.SetAttributes(keyMCPOperationStatus.String(statusSuccess))
+	finalizeSpan(span, err)
+	if err == nil {
 		span.AddEvent("resource.read.completed")
 	}
 	return result, err
