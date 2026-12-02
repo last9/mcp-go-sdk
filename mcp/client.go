@@ -221,7 +221,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, opToolsCall)...)
 
-	ctx, span := c.tracer.Start(ctx, toolSpanName(toolName), trace.WithAttributes(attrs...))
+	ctx, span := c.tracer.Start(ctx, toolSpanName(toolName), trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
 	defer span.End()
 
 	span.AddEvent("tool.invoked", trace.WithAttributes(keyMCPToolName.String(toolName)))
@@ -287,7 +287,7 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 		}
 	}
 
-	ctx, span := c.tracer.Start(ctx, spanName(opResourcesRead), trace.WithAttributes(attrs...))
+	ctx, span := c.tracer.Start(ctx, spanName(opResourcesRead), trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
 	defer span.End()
 
 	start := time.Now()
@@ -336,7 +336,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 		sName = promptGetSpanName(promptName)
 	}
 
-	ctx, span := c.tracer.Start(ctx, sName, trace.WithAttributes(attrs...))
+	ctx, span := c.tracer.Start(ctx, sName, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
 	defer span.End()
 
 	start := time.Now()
@@ -365,6 +365,7 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 	attrs = append(attrs, semanticSpanAttrs(ctx, method)...)
 
 	ctx, span := c.tracer.Start(ctx, spanName(method),
+		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
