@@ -64,12 +64,14 @@ Your business logic stays exactly as it was. The instrumentation happens around 
 
 ## What you actually get
 
-Every `tools/call`, `resources/read`, `prompts/get`, and `sampling/createMessage` produces a span named after the operation — `mcp tools/call search`, `mcp resources/read`, and so on — with attributes that follow the OpenTelemetry GenAI semantic conventions:
+Every MCP method produces a span named `{mcp.method.name} {target}` — for example, `tools/call search` and `resources/read mcp` — with attributes pinned to OpenTelemetry semantic-conventions-genai v1.41.0:
 
 ```
 gen_ai.system            = mcp
 gen_ai.operation.name    = tools/call
 gen_ai.tool.name         = search
+mcp.method.name          = tools/call
+mcp.protocol.version     = 2026-07-28
 mcp.tool.name            = search
 mcp.server.transport     = streamable
 mcp.client.name          = claude-desktop
@@ -114,6 +116,8 @@ if err != nil {
 
 | Metric | Type | Description |
 |--------|------|-------------|
+| `mcp.server.operation.duration` | Histogram (seconds) | Every method as observed by the receiver |
+| `mcp.client.operation.duration` | Histogram (seconds) | Every method as observed by the sender |
 | `mcp.tool.calls.total` | Counter | Tool invocations |
 | `mcp.tool.call.duration.seconds` | Histogram | Tool latency |
 | `mcp.tool.errors.total` | Counter | Tool failures |
@@ -127,6 +131,24 @@ if err != nil {
 | `mcp.active.sessions` | Gauge | Clients connected through the `initialize` handshake right now. Drops when the client disconnects, the idle session expires, or the server shuts down. |
 
 Flushed every 10 seconds. Histogram buckets are set to sensible defaults for LLM workloads — not the generic OTel defaults that make P99 charts useless.
+
+The standard histograms use explicit semantic-convention buckets and always
+carry `mcp.method.name`; `mcp.protocol.version` is added when negotiated or
+provided in 2026-07-28 request metadata. Stateless 2026-07-28 requests do not
+emit a session identifier or session-duration metric.
+
+Legacy telemetry remains enabled by default for a migration window. Use
+`WithDisableLegacyTelemetry` after moving dashboards to the standard series.
+The planned next major release will flip that default.
+
+| Legacy | Standard replacement |
+|--------|----------------------|
+| `mcp.server.request.duration.seconds` | `mcp.server.operation.duration` |
+| `mcp.tool.call.duration.seconds` | operation duration + `mcp.method.name=tools/call` |
+| `mcp.resource.read.duration.seconds` | operation duration + `mcp.method.name=resources/read` |
+| `mcp.prompt.get.duration.seconds` | operation duration + `mcp.method.name=prompts/get` |
+| `mcp.sampling.create.duration.seconds` | operation duration + `mcp.method.name=sampling/createMessage` |
+| `mcp.tool.calls.total`, `mcp.tool.errors.total`, family counters | derive counts from operation spans or duration points |
 
 ### Logs
 
@@ -168,6 +190,9 @@ server, err := mcp.NewServerWithOptions("my-server", "1.0.0",
     mcp.WithDisableResources(),
     mcp.WithDisablePrompts(),
     mcp.WithDisableSampling(),
+
+    // Stop emitting the default-on pre-semconv metric names
+    mcp.WithDisableLegacyTelemetry(),
 
     // Your app already initialized OTel — don't let us clobber it
     mcp.WithSkipProviderInit(),

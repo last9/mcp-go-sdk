@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [v0.1.8] - 2026-12-02
+
+### Added
+
+- Server and client instrumentation emits OpenTelemetry MCP semantic-convention spans and operation-duration histograms alongside default-on legacy telemetry, without session telemetry for stateless 2026-07-28 traffic (#77).
+
 ## [v0.1.7] - 2026-11-27
 
 ### Added
