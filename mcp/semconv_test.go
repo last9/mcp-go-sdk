@@ -124,6 +124,12 @@ func TestClientSemanticConventionDuration(t *testing.T) {
 	}
 }
 
+func TestUntargetedSpanNameIsMethod(t *testing.T) {
+	if got, want := spanName(opResourcesRead), "resources/read"; got != want {
+		t.Fatalf("span name = %q, want %q", got, want)
+	}
+}
+
 func equalFloat64s(a, b []float64) bool {
 	if len(a) != len(b) {
 		return false

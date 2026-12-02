@@ -125,8 +125,8 @@ const (
 	statusDeadlineExceeded = "deadline_exceeded"
 )
 
-// spanName returns the canonical OTel span name "mcp {operation}".
-func spanName(operation string) string { return operation + " mcp" }
+// spanName returns the method for operations without a tool or prompt target.
+func spanName(operation string) string { return operation }
 
 // toolSpanName returns the canonical span name "mcp tools/call {tool_name}".
 func toolSpanName(name string) string { return opToolsCall + " " + name }
