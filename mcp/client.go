@@ -256,6 +256,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 			keyMCPOperationStatus.String(opStatus),
 			keyMCPErrorType.String(errType),
 			keyMCPErrorMessage.String(errMsg),
+			keyErrorType.String(operationErrorType(opToolsCall, result, err)),
 		)
 		span.AddEvent("error.occurred", trace.WithAttributes(
 			keyMCPOperationStatus.String(opStatus),

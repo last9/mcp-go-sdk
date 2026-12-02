@@ -191,7 +191,14 @@ func initInstruments(meter metric.Meter, legacyTelemetry bool) (*instruments, er
 var mcpOperationDurationBuckets = []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
 
 func operationAttrs(method, protocolVersion string) []attribute.KeyValue {
-	attrs := []attribute.KeyValue{keyMCPMethodName.String(method)}
+	operationName := method
+	if method == opToolsCall {
+		operationName = "execute_tool"
+	}
+	attrs := []attribute.KeyValue{
+		keyGenAIOperationName.String(operationName),
+		keyMCPMethodName.String(method),
+	}
 	if protocolVersion != "" {
 		attrs = append(attrs, keyMCPProtocolVersion.String(protocolVersion))
 	}

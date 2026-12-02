@@ -69,7 +69,7 @@ func TestClientHandleToolCall_SpanHasGenAIAttributes(t *testing.T) {
 	}
 
 	requireAttr(t, toolSpan.Attributes, keyGenAISystem, "mcp")
-	requireAttr(t, toolSpan.Attributes, keyGenAIOperationName, opToolsCall)
+	requireAttr(t, toolSpan.Attributes, keyGenAIOperationName, "execute_tool")
 	requireAttr(t, toolSpan.Attributes, keyGenAIToolName, "search")
 	requireAttr(t, toolSpan.Attributes, keyMCPToolName, "search")
 	requireAttr(t, toolSpan.Attributes, keyMCPServerName, "test-server")

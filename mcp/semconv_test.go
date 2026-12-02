@@ -177,7 +177,7 @@ func TestOperationDurationConditionalAttributes(t *testing.T) {
 		wantErrType string
 	}{
 		{name: "tool success", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{}, wantKey: "gen_ai.tool.name", wantValue: "weather"},
-		{name: "tool IsError", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{IsError: true}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: errTypeUser},
+		{name: "tool IsError", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{IsError: true}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: errTypeTool},
 		{name: "tool JSON-RPC error", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: "-32602"},
 		{name: "prompt success", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, result: &sdkmcp.GetPromptResult{}, wantKey: "gen_ai.prompt.name", wantValue: "summary"},
 	}

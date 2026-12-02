@@ -129,8 +129,8 @@ func operationErrorType(method string, result sdkmcp.Result, err error) string {
 		return fmt.Sprintf("%T", err)
 	}
 	if method == opToolsCall {
-		if success, _, errorType, _ := classifyToolResult(result, nil); !success {
-			return errorType
+		if success, _, _, _ := classifyToolResult(result, nil); !success {
+			return errTypeTool
 		}
 	}
 	return ""
@@ -153,6 +153,7 @@ const (
 
 // Error type values for mcp.error.type dimension.
 const (
+	errTypeTool             = "tool_error"
 	errTypeUser             = "user_error"
 	errTypeSystem           = "system_error"
 	errTypeCancelled        = "cancelled"
