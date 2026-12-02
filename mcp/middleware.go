@@ -22,10 +22,10 @@ import (
 // Used by every handler except tools/call, which inspects CallToolResult.IsError.
 func finalizeSpan(span trace.Span, err error) {
 	if err != nil {
-		_, errType := classifyOperationError(err)
+		_, opStatus, errType := classifyOperationError(err)
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(keyMCPOperationStatus.String(statusError), keyMCPErrorType.String(errType))
+		span.SetAttributes(keyMCPOperationStatus.String(opStatus), keyMCPErrorType.String(errType))
 	} else {
 		span.SetStatus(codes.Ok, "")
 		span.SetAttributes(keyMCPOperationStatus.String(statusSuccess))
@@ -331,15 +331,8 @@ func SystemErrorResult(msg string) *sdkmcp.CallToolResult {
 // text, or the first text block of an IsError result, or empty if it has none.
 func classifyToolResult(result sdkmcp.Result, err error) (success bool, opStatus, errType, errMsg string) {
 	if err != nil {
-		switch {
-		case errors.Is(err, context.Canceled):
-			return false, statusCancelled, errTypeCancelled, err.Error()
-		case errors.Is(err, context.DeadlineExceeded):
-			return false, statusDeadlineExceeded, errTypeDeadlineExceeded, err.Error()
-		default:
-			msg, kind := classifyOperationError(err)
-			return false, statusError, kind, msg
-		}
+		msg, status, kind := classifyOperationError(err)
+		return false, status, kind, msg
 	}
 	cr, ok := result.(*sdkmcp.CallToolResult)
 	if !ok || cr == nil || !cr.IsError {
@@ -357,12 +350,19 @@ func classifyToolResult(result sdkmcp.Result, err error) (success bool, opStatus
 	return false, statusError, errType, ""
 }
 
-func classifyOperationError(err error) (string, string) {
+func classifyOperationError(err error) (string, string, string) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return err.Error(), statusCancelled, errTypeCancelled
+	case errors.Is(err, context.DeadlineExceeded):
+		return err.Error(), statusDeadlineExceeded, errTypeDeadlineExceeded
+	}
+
 	var rpcErr *jsonrpc.Error
 	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeInvalidParams {
-		return rpcErr.Message, errTypeUser
+		return rpcErr.Message, statusError, errTypeUser
 	}
-	return err.Error(), errTypeSystem
+	return err.Error(), statusError, errTypeSystem
 }
 
 func requestIDAttributes(req sdkmcp.Request, toolCall bool) []attribute.KeyValue {
