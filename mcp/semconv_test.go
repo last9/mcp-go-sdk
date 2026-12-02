@@ -10,13 +10,14 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-	"go.opentelemetry.io/otel/sdk/trace"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 func TestServerSemanticConventionTelemetry(t *testing.T) {
 	exp := tracetest.NewInMemoryExporter()
-	tp := trace.NewTracerProvider(trace.WithSyncer(exp))
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
 	reader := sdkmetric.NewManualReader()
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
@@ -209,6 +210,94 @@ func TestOperationDurationConditionalAttributes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestToolSpanKinds(t *testing.T) {
+	for _, side := range []string{"server", "client"} {
+		t.Run(side, func(t *testing.T) {
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			otel.SetTracerProvider(tp)
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+			req := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}
+			var invoke sdkmcp.MethodHandler
+			var want oteltrace.SpanKind
+			if side == "server" {
+				s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+				if err != nil {
+					t.Fatal(err)
+				}
+				invoke = s.requestMiddleware(noop)
+				want = oteltrace.SpanKindServer
+			} else {
+				c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+				if err != nil {
+					t.Fatal(err)
+				}
+				invoke = c.clientMiddleware(noop)
+				want = oteltrace.SpanKindClient
+			}
+
+			if _, err := invoke(context.Background(), opToolsCall, req); err != nil {
+				t.Fatal(err)
+			}
+			spans := exp.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("got spans %v, want one", spanNames(spans))
+			}
+			if got := spans[0].SpanKind; got != want {
+				t.Errorf("span kind = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestToolIsErrorSemanticConventionTelemetry(t *testing.T) {
+	for _, side := range []string{"server", "client"} {
+		t.Run(side, func(t *testing.T) {
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			reader := sdkmetric.NewManualReader()
+			otel.SetTracerProvider(tp)
+			otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+			req := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}
+			next := func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+				return &sdkmcp.CallToolResult{IsError: true}, nil
+			}
+			var invoke sdkmcp.MethodHandler
+			metricName := "mcp." + side + ".operation.duration"
+			if side == "server" {
+				s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+				if err != nil {
+					t.Fatal(err)
+				}
+				invoke = s.requestMiddleware(next)
+			} else {
+				c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+				if err != nil {
+					t.Fatal(err)
+				}
+				invoke = c.clientMiddleware(next)
+			}
+
+			if _, err := invoke(context.Background(), opToolsCall, req); err != nil {
+				t.Fatal(err)
+			}
+			spans := exp.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("got spans %v, want one", spanNames(spans))
+			}
+			requireAttr(t, spans[0].Attributes, keyGenAIOperationName, "execute_tool")
+			requireAttr(t, spans[0].Attributes, keyErrorType, "tool_error")
+
+			attrs := operationDurationAttrsForTest(t, reader, metricName)
+			requireAttr(t, attrs, keyGenAIOperationName, "execute_tool")
+			requireAttr(t, attrs, keyErrorType, "tool_error")
+		})
 	}
 }
 
