@@ -64,7 +64,7 @@ Your business logic stays exactly as it was. The instrumentation happens around 
 
 ## What you actually get
 
-Every MCP method produces a span named `{mcp.method.name} {target}` — for example, `tools/call search` and `resources/read mcp` — with attributes pinned to OpenTelemetry semantic-conventions-genai v1.41.0:
+Every MCP method produces a span named `{mcp.method.name} {target}` when a tool or prompt target exists, and `{mcp.method.name}` otherwise — for example, `tools/call search` and `resources/read` — with attributes pinned to OpenTelemetry semantic-conventions-genai v1.41.0:
 
 ```
 gen_ai.system            = mcp
@@ -133,9 +133,10 @@ if err != nil {
 Flushed every 10 seconds. Histogram buckets are set to sensible defaults for LLM workloads — not the generic OTel defaults that make P99 charts useless.
 
 The standard histograms use explicit semantic-convention buckets and always
-carry `mcp.method.name`; `mcp.protocol.version` is added when negotiated or
-provided in 2026-07-28 request metadata. Stateless 2026-07-28 requests do not
-emit a session identifier or session-duration metric.
+carry `mcp.method.name`. Tool and prompt operations add `gen_ai.tool.name` or
+`gen_ai.prompt.name`; failures add `error.type`. `mcp.protocol.version` is
+added when negotiated or provided in 2026-07-28 request metadata. Stateless
+2026-07-28 requests do not emit a session identifier or session-duration metric.
 
 Legacy telemetry remains enabled by default for a migration window. Use
 `WithDisableLegacyTelemetry` after moving dashboards to the standard series.
