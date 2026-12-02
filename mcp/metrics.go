@@ -188,7 +188,7 @@ func initInstruments(meter metric.Meter, legacyTelemetry bool) (*instruments, er
 
 // mcpOperationDurationBuckets are pinned to the explicit histogram boundaries
 // from OpenTelemetry semantic-conventions-genai v1.41.0.
-var mcpOperationDurationBuckets = []float64{0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92}
+var mcpOperationDurationBuckets = []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
 
 func operationAttrs(method, protocolVersion string) []attribute.KeyValue {
 	attrs := []attribute.KeyValue{keyMCPMethodName.String(method)}

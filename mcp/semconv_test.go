@@ -67,7 +67,8 @@ func TestServerSemanticConventionTelemetry(t *testing.T) {
 			if len(h.DataPoints) != 1 {
 				t.Fatalf("data points = %d, want 1", len(h.DataPoints))
 			}
-			if got, want := h.DataPoints[0].Bounds, mcpOperationDurationBuckets; !equalFloat64s(got, want) {
+			want := []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
+			if got := h.DataPoints[0].Bounds; !equalFloat64s(got, want) {
 				t.Errorf("bounds = %v, want %v", got, want)
 			}
 			requireAttr(t, h.DataPoints[0].Attributes.ToSlice(), keyMCPMethodName, opToolsCall)
@@ -109,6 +110,10 @@ func TestClientSemanticConventionDuration(t *testing.T) {
 			if m.Name == "mcp.client.operation.duration" {
 				found = true
 				h := m.Data.(metricdata.Histogram[float64])
+				want := []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
+				if got := h.DataPoints[0].Bounds; !equalFloat64s(got, want) {
+					t.Errorf("bounds = %v, want %v", got, want)
+				}
 				requireAttr(t, h.DataPoints[0].Attributes.ToSlice(), keyMCPMethodName, opToolsCall)
 				requireAttr(t, h.DataPoints[0].Attributes.ToSlice(), keyMCPProtocolVersion, "2026-07-28")
 			}
