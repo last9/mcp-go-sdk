@@ -34,10 +34,11 @@ type Last9MCPClient struct {
 	cfg    *config
 
 	// Server identity — populated after the first Connect() from InitializeResult.
-	mu            sync.RWMutex
-	serverName    string
-	serverVersion string
-	transport     string
+	mu              sync.RWMutex
+	serverName      string
+	serverVersion   string
+	transport       string
+	protocolVersion string
 
 	// Held for Shutdown so we can flush all three OTel pipelines.
 	traceProvider  *sdktrace.TracerProvider
@@ -126,10 +127,13 @@ func (c *Last9MCPClient) Connect(ctx context.Context, transport sdkmcp.Transport
 		return nil, err
 	}
 
-	if result := session.InitializeResult(); result != nil && result.ServerInfo != nil {
+	if result := session.InitializeResult(); result != nil {
 		c.mu.Lock()
-		c.serverName = result.ServerInfo.Name
-		c.serverVersion = result.ServerInfo.Version
+		c.protocolVersion = result.ProtocolVersion
+		if result.ServerInfo != nil {
+			c.serverName = result.ServerInfo.Name
+			c.serverVersion = result.ServerInfo.Version
+		}
 		c.mu.Unlock()
 	}
 
@@ -158,7 +162,7 @@ func (c *Last9MCPClient) Shutdown(ctx context.Context) error {
 // handlers that create spans and record metrics.
 func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
-		protocolVersion := requestProtocolVersion(req)
+		protocolVersion := c.requestProtocolVersion(req)
 		ctx = context.WithValue(ctx, protocolVersionContextKey{}, protocolVersion)
 		if c.cfg.instrumented(method) {
 			start := time.Now()
@@ -180,6 +184,15 @@ func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.Meth
 		}
 		return c.handleClientSimpleOp(ctx, next, method, req)
 	}
+}
+
+func (c *Last9MCPClient) requestProtocolVersion(req sdkmcp.Request) string {
+	if version := requestProtocolVersion(req); version != "" {
+		return version
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.protocolVersion
 }
 
 // connInfo returns the current server name and transport under the read lock.

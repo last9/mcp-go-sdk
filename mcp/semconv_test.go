@@ -124,6 +124,38 @@ func TestClientSemanticConventionDuration(t *testing.T) {
 	}
 }
 
+func TestClientSemanticConventionDurationUsesNegotiatedProtocol(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.protocolVersion = "2025-11-25"
+	c.mu.Unlock()
+
+	req := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}
+	if _, err := c.clientMiddleware(noop)(context.Background(), opToolsCall, req); err != nil {
+		t.Fatal(err)
+	}
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == "mcp.client.operation.duration" {
+				h := m.Data.(metricdata.Histogram[float64])
+				requireAttr(t, h.DataPoints[0].Attributes.ToSlice(), keyMCPProtocolVersion, "2025-11-25")
+				return
+			}
+		}
+	}
+	t.Fatal("missing mcp.client.operation.duration")
+}
+
 func TestUntargetedSpanNameIsMethod(t *testing.T) {
 	if got, want := spanName(opResourcesRead), "resources/read"; got != want {
 		t.Fatalf("span name = %q, want %q", got, want)
