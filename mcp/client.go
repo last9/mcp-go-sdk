@@ -1,12 +1,16 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -117,7 +121,7 @@ func (c *Last9MCPClient) Connect(ctx context.Context, transport sdkmcp.Transport
 	c.transport = transportName
 	c.mu.Unlock()
 
-	session, err := c.Client.Connect(ctx, transport, opts)
+	session, err := c.Client.Connect(ctx, instrumentClientTransport(transport), opts)
 	if err != nil {
 		c.logger.ErrorContext(ctx, "mcp client connect failed",
 			"transport", transportName,
@@ -144,6 +148,86 @@ func (c *Last9MCPClient) Connect(ctx context.Context, transport sdkmcp.Transport
 		"transport", transportName,
 	)
 	return session, nil
+}
+
+// instrumentClientTransport captures the JSON-RPC ID where the SDK assigns it:
+// immediately before the request is written. Sending middleware runs earlier,
+// while SDK-originated requests still carry a zero ID.
+func instrumentClientTransport(transport sdkmcp.Transport) sdkmcp.Transport {
+	switch t := transport.(type) {
+	case *sdkmcp.StreamableClientTransport:
+		clone := *t
+		clone.HTTPClient = instrumentHTTPClient(t.HTTPClient)
+		return &clone
+	case *sdkmcp.SSEClientTransport:
+		clone := *t
+		clone.HTTPClient = instrumentHTTPClient(t.HTTPClient)
+		return &clone
+	case *sdkmcp.LoggingTransport:
+		clone := *t
+		clone.Transport = instrumentClientTransport(t.Transport)
+		return &clone
+	default:
+		return clientIDTransport{Transport: transport}
+	}
+}
+
+func instrumentHTTPClient(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	clone := *client
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	clone.Transport = clientIDRoundTripper{RoundTripper: transport}
+	return &clone
+}
+
+type clientIDRoundTripper struct{ http.RoundTripper }
+
+func (rt clientIDRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		body, err := io.ReadAll(req.Body)
+		closeErr := req.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		if msg, err := jsonrpc.DecodeMessage(body); err == nil {
+			setClientRequestID(req.Context(), msg)
+		}
+	}
+	return rt.RoundTripper.RoundTrip(req)
+}
+
+type clientIDTransport struct{ sdkmcp.Transport }
+
+func (t clientIDTransport) Connect(ctx context.Context) (sdkmcp.Connection, error) {
+	conn, err := t.Transport.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return clientIDConnection{Connection: conn}, nil
+}
+
+type clientIDConnection struct{ sdkmcp.Connection }
+
+func (c clientIDConnection) Write(ctx context.Context, msg jsonrpc.Message) error {
+	setClientRequestID(ctx, msg)
+	return c.Connection.Write(ctx, msg)
+}
+
+func setClientRequestID(ctx context.Context, msg jsonrpc.Message) {
+	req, ok := msg.(*jsonrpc.Request)
+	if !ok || !req.ID.IsValid() {
+		return
+	}
+	trace.SpanFromContext(ctx).SetAttributes(requestIDAttributesFromID(req.ID, req.Method == opToolsCall)...)
 }
 
 // Shutdown flushes and closes all three OTel pipelines (traces, metrics, logs).

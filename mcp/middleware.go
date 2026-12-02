@@ -369,7 +369,11 @@ func requestIDAttributes(req sdkmcp.Request, toolCall bool) []attribute.KeyValue
 	if req == nil || !req.GetID().IsValid() {
 		return nil
 	}
-	id := fmt.Sprint(req.GetID().Raw())
+	return requestIDAttributesFromID(req.GetID(), toolCall)
+}
+
+func requestIDAttributesFromID(requestID jsonrpc.ID, toolCall bool) []attribute.KeyValue {
+	id := fmt.Sprint(requestID.Raw())
 	attrs := []attribute.KeyValue{keyJSONRPCRequestID.String(id)}
 	if toolCall {
 		attrs = append(attrs, keyGenAIToolCallID.String(id), keyMCPToolCallID.String(id))
