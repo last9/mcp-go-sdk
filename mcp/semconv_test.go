@@ -165,6 +165,78 @@ func TestUntargetedSpanNameIsMethod(t *testing.T) {
 	}
 }
 
+func TestGenAIOperationNameMatrix(t *testing.T) {
+	tests := []struct {
+		name      string
+		method    string
+		request   sdkmcp.Request
+		operation string
+	}{
+		{name: "tool", method: opToolsCall, request: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, operation: "execute_tool"},
+		{name: "resource", method: opResourcesRead, request: &sdkmcp.ReadResourceRequest{Params: &sdkmcp.ReadResourceParams{URI: "file:///weather"}}},
+		{name: "prompt", method: opPromptsGet, request: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "weather"}}},
+		{name: "initialize", method: opInitialize, request: initializeRequest()},
+		{name: "ping", method: opPing, request: &sdkmcp.ReadResourceRequest{Params: &sdkmcp.ReadResourceParams{}}},
+		{name: "sampling", method: opSamplingCreate, request: samplingRequest()},
+	}
+
+	for _, side := range []string{"server", "client"} {
+		for _, tt := range tests {
+			t.Run(side+"/"+tt.name, func(t *testing.T) {
+				exp := tracetest.NewInMemoryExporter()
+				tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+				reader := sdkmetric.NewManualReader()
+				otel.SetTracerProvider(tp)
+				otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+				t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+				var invoke sdkmcp.MethodHandler
+				metricName := "mcp." + side + ".operation.duration"
+				if side == "server" {
+					s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = s.requestMiddleware(noop)
+				} else {
+					c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = c.clientMiddleware(noop)
+				}
+
+				if _, err := invoke(context.Background(), tt.method, tt.request); err != nil {
+					t.Fatal(err)
+				}
+				spans := exp.GetSpans()
+				if len(spans) != 1 {
+					t.Fatalf("got spans %v, want one", spanNames(spans))
+				}
+				assertGenAIOperationName(t, spans[0].Attributes, tt.operation)
+				assertGenAIOperationName(t, operationDurationAttrsForTest(t, reader, metricName), tt.operation)
+			})
+		}
+	}
+}
+
+func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want string) {
+	t.Helper()
+	got, ok := findAttr(attrs, keyGenAIOperationName)
+	if want == "" {
+		if ok {
+			t.Errorf("%s = %q, want omitted", keyGenAIOperationName, got.AsString())
+		}
+		return
+	}
+	if !ok {
+		t.Fatalf("missing %s", keyGenAIOperationName)
+	}
+	if got.AsString() != want {
+		t.Errorf("%s = %q, want %q", keyGenAIOperationName, got.AsString(), want)
+	}
+}
+
 func TestOperationDurationConditionalAttributes(t *testing.T) {
 	tests := []struct {
 		name        string
