@@ -191,14 +191,8 @@ func initInstruments(meter metric.Meter, legacyTelemetry bool) (*instruments, er
 var mcpOperationDurationBuckets = []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
 
 func operationAttrs(method, protocolVersion string) []attribute.KeyValue {
-	operationName := method
-	if method == opToolsCall {
-		operationName = "execute_tool"
-	}
-	attrs := []attribute.KeyValue{
-		keyGenAIOperationName.String(operationName),
-		keyMCPMethodName.String(method),
-	}
+	attrs := []attribute.KeyValue{keyMCPMethodName.String(method)}
+	attrs = append(attrs, genAIOperationAttrs(method)...)
 	if protocolVersion != "" {
 		attrs = append(attrs, keyMCPProtocolVersion.String(protocolVersion))
 	}
@@ -207,12 +201,12 @@ func operationAttrs(method, protocolVersion string) []attribute.KeyValue {
 
 // baseAttrs returns the attribute set shared by all operation metric recordings.
 func baseAttrs(operation, transport, clientName string) []attribute.KeyValue {
-	return []attribute.KeyValue{
+	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(operation),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(clientName),
 	}
+	return append(attrs, genAIOperationAttrs(operation)...)
 }
 
 // toolAttrs extends baseAttrs with the tool name dimension.

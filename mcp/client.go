@@ -212,7 +212,6 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opToolsCall),
 		keyGenAIToolName.String(toolName),
 		keyMCPToolName.String(toolName),
 		keyMCPServerName.String(serverName),
@@ -276,7 +275,6 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opResourcesRead),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
@@ -317,7 +315,6 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opPromptsGet),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
@@ -348,7 +345,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 
 	c.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	c.inst.promptDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
-	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs[:4]...))
+	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(baseAttrs(opPromptsGet, transport, c.clientName)...))
 
 	finalizeSpan(span, err)
 	return result, err
@@ -358,7 +355,6 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 	serverName, transport := c.connInfo()
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(method),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),

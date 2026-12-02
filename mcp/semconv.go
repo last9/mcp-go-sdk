@@ -71,6 +71,15 @@ var (
 // gen_ai.system value for MCP.
 const genAISystem = "mcp"
 
+func genAIOperationAttrs(method string) []attribute.KeyValue {
+	switch method {
+	case opToolsCall:
+		return []attribute.KeyValue{keyGenAIOperationName.String("execute_tool")}
+	default:
+		return nil
+	}
+}
+
 type protocolVersionContextKey struct{}
 
 func requestProtocolVersion(req sdkmcp.Request) string {

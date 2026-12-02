@@ -104,7 +104,6 @@ func (s *Last9MCPServer) handleInitialize(ctx context.Context, next sdkmcp.Metho
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(
 			keyGenAISystem.String(genAISystem),
-			keyGenAIOperationName.String(opInitialize),
 			keyMCPServerName.String(s.serverName),
 			keyMCPServerVersion.String(s.serverVersion),
 			keyMCPClientName.String(info.Name),
@@ -183,7 +182,6 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(
 			keyGenAISystem.String(genAISystem),
-			keyGenAIOperationName.String(opServerDiscover),
 			keyMCPServerName.String(s.serverName),
 			keyMCPServerVersion.String(s.serverVersion),
 			keyMCPClientName.String(info.Name),
@@ -216,7 +214,6 @@ func (s *Last9MCPServer) handleToolsCall(ctx context.Context, next sdkmcp.Method
 
 	baseSpanAttrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opToolsCall),
 		keyGenAIToolName.String(toolName),
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
@@ -372,7 +369,6 @@ func classifyToolResult(result sdkmcp.Result, err error) (success bool, opStatus
 func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request) (sdkmcp.Result, error) {
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opResourcesRead),
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 	}
@@ -416,7 +412,6 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request) (sdkmcp.Result, error) {
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opPromptsGet),
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 	}
@@ -448,7 +443,7 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 
 	s.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	s.inst.promptDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
-	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs[:4]...))
+	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(baseAttrs(opPromptsGet, s.transport(), info.Name)...))
 
 	finalizeSpan(span, err)
 	return result, err
@@ -458,7 +453,6 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 func (s *Last9MCPServer) handleSamplingCreate(ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request) (sdkmcp.Result, error) {
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opSamplingCreate),
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 	}
@@ -503,7 +497,6 @@ func (s *Last9MCPServer) handleSimpleOp(ctx context.Context, next sdkmcp.MethodH
 	info := clientInfoFromCtx(ctx, s)
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(method),
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 		keyMCPClientName.String(info.Name),
