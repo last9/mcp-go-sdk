@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,116 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
+
+func TestInstrumentedClientUsesWireRequestIDs(t *testing.T) {
+	s, serverExp := testInfra(t)
+	if err := RegisterInstrumentedTool(s, &sdkmcp.Tool{Name: "echo"},
+		func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+			return &sdkmcp.CallToolResult{}, nil, nil
+		}); err != nil {
+		t.Fatalf("RegisterInstrumentedTool: %v", err)
+	}
+	s.Server.AddResource(&sdkmcp.Resource{Name: "readme", URI: "test://readme"},
+		func(context.Context, *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{URI: "test://readme", Text: "ok"}}}, nil
+		})
+	s.Server.AddPrompt(&sdkmcp.Prompt{Name: "hello"},
+		func(context.Context, *sdkmcp.GetPromptRequest) (*sdkmcp.GetPromptResult, error) {
+			return &sdkmcp.GetPromptResult{}, nil
+		})
+
+	httpServer := httptest.NewServer(s.NewStreamableHTTPHandler(&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	defer httpServer.Close()
+	c, clientExp := testClientInfra(t)
+	session, err := c.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: httpServer.URL}, nil)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer session.Close()
+
+	if _, err := session.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "echo"}); err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if _, err := session.ReadResource(context.Background(), &sdkmcp.ReadResourceParams{URI: "test://readme"}); err != nil {
+		t.Fatalf("ReadResource: %v", err)
+	}
+	if _, err := session.GetPrompt(context.Background(), &sdkmcp.GetPromptParams{Name: "hello"}); err != nil {
+		t.Fatalf("GetPrompt: %v", err)
+	}
+
+	clientIDs := operationRequestIDs(t, clientExp.GetSpans())
+	serverIDs := operationRequestIDs(t, serverExp.GetSpans())
+	for _, op := range []string{opToolsCall, opResourcesRead, opPromptsGet} {
+		if clientIDs[op] == "" {
+			t.Errorf("client %s span has no request ID", op)
+		}
+		if clientIDs[op] != serverIDs[op] {
+			t.Errorf("%s request ID: client %q, server %q", op, clientIDs[op], serverIDs[op])
+		}
+	}
+	for _, span := range clientExp.GetSpans() {
+		if span.Name == toolSpanName("echo") {
+			requireAttr(t, span.Attributes, keyGenAIToolCallID, clientIDs[opToolsCall])
+			requireAttr(t, span.Attributes, keyMCPToolCallID, clientIDs[opToolsCall])
+		}
+	}
+}
+
+func operationRequestIDs(t *testing.T, spans []tracetest.SpanStub) map[string]string {
+	t.Helper()
+	ids := make(map[string]string)
+	for _, span := range spans {
+		operation, ok := findAttr(span.Attributes, keyGenAIOperationName)
+		if !ok {
+			continue
+		}
+		if id, ok := findAttr(span.Attributes, keyJSONRPCRequestID); ok {
+			ids[operation.AsString()] = id.AsString()
+		}
+	}
+	return ids
+}
+
+func TestStatelessResourceErrorsAreClassifiedOnClientAndServer(t *testing.T) {
+	s, serverExp := testInfra(t)
+	s.Server.AddResource(&sdkmcp.Resource{Name: "broken", URI: "test://broken"},
+		func(context.Context, *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			return nil, errors.New("storage unavailable")
+		})
+	httpServer := httptest.NewServer(s.NewStreamableHTTPHandler(&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	defer httpServer.Close()
+	c, clientExp := testClientInfra(t)
+	session, err := c.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: httpServer.URL}, nil)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer session.Close()
+
+	if _, err := session.ReadResource(context.Background(), &sdkmcp.ReadResourceParams{URI: "test://missing"}); err == nil {
+		t.Fatal("ReadResource missing URI succeeded")
+	}
+	if _, err := session.ReadResource(context.Background(), &sdkmcp.ReadResourceParams{URI: "test://broken"}); err == nil {
+		t.Fatal("ReadResource broken handler succeeded")
+	}
+
+	for side, spans := range map[string][]tracetest.SpanStub{"client": clientExp.GetSpans(), "server": serverExp.GetSpans()} {
+		var errorTypes []string
+		for _, span := range spans {
+			operation, ok := findAttr(span.Attributes, keyGenAIOperationName)
+			if !ok || operation.AsString() != opResourcesRead {
+				continue
+			}
+			if errorType, ok := findAttr(span.Attributes, keyMCPErrorType); ok {
+				errorTypes = append(errorTypes, errorType.AsString())
+			}
+		}
+		if len(errorTypes) != 2 || errorTypes[0] != errTypeUser || errorTypes[1] != errTypeSystem {
+			t.Errorf("%s resource error types = %v, want [%s %s]", side, errorTypes, errTypeUser, errTypeSystem)
+		}
+	}
+}
 
 func TestNewStreamableHTTPHandlerSetsTransport(t *testing.T) {
 	s, exp := testInfra(t)
