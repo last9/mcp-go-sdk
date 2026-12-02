@@ -87,10 +87,10 @@ func NewClientWithOptions(clientName, version string, opts ...Option) (*Last9MCP
 
 	info := &sdkmcp.Implementation{Name: clientName, Version: version}
 	c := &Last9MCPClient{
-		Client:     sdkmcp.NewClient(info, nil),
-		clientName: clientName,
-		tracer:     tracer,
-		logger:     logger,
+		Client:         sdkmcp.NewClient(info, nil),
+		clientName:     clientName,
+		tracer:         tracer,
+		logger:         logger,
 		inst:           inst,
 		cfg:            cfg,
 		traceProvider:  tp,
@@ -198,6 +198,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
+	attrs = append(attrs, requestIDAttributes(req, true)...)
 
 	ctx, span := c.tracer.Start(ctx, toolSpanName(toolName), trace.WithAttributes(attrs...))
 	defer span.End()
@@ -258,6 +259,7 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 	if c.cfg.captureResourceBody {
 		if params, ok := req.GetParams().(*sdkmcp.ReadResourceParams); ok {
 			attrs = append(attrs, keyMCPResourceURI.String(params.URI))
@@ -298,6 +300,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 
 	promptName := ""
 	if c.cfg.capturePromptArgs {

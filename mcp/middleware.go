@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -21,9 +22,10 @@ import (
 // Used by every handler except tools/call, which inspects CallToolResult.IsError.
 func finalizeSpan(span trace.Span, err error) {
 	if err != nil {
+		_, errType := classifyOperationError(err)
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(keyMCPOperationStatus.String(statusError))
+		span.SetAttributes(keyMCPOperationStatus.String(statusError), keyMCPErrorType.String(errType))
 	} else {
 		span.SetStatus(codes.Ok, "")
 		span.SetAttributes(keyMCPOperationStatus.String(statusSuccess))
@@ -46,7 +48,7 @@ func (s *Last9MCPServer) requestMiddleware(next sdkmcp.MethodHandler) sdkmcp.Met
 
 		// Attach client identity to context for downstream handlers.
 		ctx = s.attachClientContext(ctx, req)
-		defer s.removeUnattributedSession(clientInfoFromCtx(ctx, s), clientIDFromCtx(ctx))
+		defer s.removeSessionlessRequest(req, clientIDFromCtx(ctx))
 
 		if !s.cfg.instrumented(method) {
 			return next(ctx, method, req)
@@ -165,7 +167,7 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 	info := s.clientInfoFromRequest(req)
 	clientID := s.stableClientID(info)
 	s.sessions.ensure(clientID, info)
-	defer s.removeUnattributedSession(info, clientID)
+	defer s.removeSessionlessRequest(req, clientID)
 
 	ctx = context.WithValue(ctx, contextKeyClientID, clientID)
 	ctx = context.WithValue(ctx, contextKeyClientInfo, info)
@@ -181,6 +183,7 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 			keyMCPClientID.String(clientID),
 		),
 	)
+	span.SetAttributes(requestIDAttributes(req, false)...)
 	defer span.End()
 
 	s.logger.InfoContext(ctx, "mcp client discovered",
@@ -213,6 +216,7 @@ func (s *Last9MCPServer) handleToolsCall(ctx context.Context, next sdkmcp.Method
 		keyMCPClientName.String(clientName),
 		keyMCPClientID.String(clientID),
 	}
+	baseSpanAttrs = append(baseSpanAttrs, requestIDAttributes(req, true)...)
 	baseSpanAttrs = append(baseSpanAttrs, callerAttrs...)
 
 	ctx, turnID := requestTurnContext(ctx, req)
@@ -333,7 +337,8 @@ func classifyToolResult(result sdkmcp.Result, err error) (success bool, opStatus
 		case errors.Is(err, context.DeadlineExceeded):
 			return false, statusDeadlineExceeded, errTypeDeadlineExceeded, err.Error()
 		default:
-			return false, statusError, errTypeSystem, err.Error()
+			msg, kind := classifyOperationError(err)
+			return false, statusError, kind, msg
 		}
 	}
 	cr, ok := result.(*sdkmcp.CallToolResult)
@@ -352,6 +357,26 @@ func classifyToolResult(result sdkmcp.Result, err error) (success bool, opStatus
 	return false, statusError, errType, ""
 }
 
+func classifyOperationError(err error) (string, string) {
+	var rpcErr *jsonrpc.Error
+	if errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeInvalidParams {
+		return rpcErr.Message, errTypeUser
+	}
+	return err.Error(), errTypeSystem
+}
+
+func requestIDAttributes(req sdkmcp.Request, toolCall bool) []attribute.KeyValue {
+	if req == nil || !req.GetID().IsValid() {
+		return nil
+	}
+	id := fmt.Sprint(req.GetID().Raw())
+	attrs := []attribute.KeyValue{keyJSONRPCRequestID.String(id)}
+	if toolCall {
+		attrs = append(attrs, keyGenAIToolCallID.String(id), keyMCPToolCallID.String(id))
+	}
+	return attrs
+}
+
 // handleResourcesRead instruments a resources/read operation.
 func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request) (sdkmcp.Result, error) {
 	attrs := []attribute.KeyValue{
@@ -360,6 +385,7 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 	}
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 	info := clientInfoFromCtx(ctx, s)
 	attrs = append(attrs, keyMCPClientName.String(info.Name))
 
@@ -403,6 +429,7 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 		keyMCPServerName.String(s.serverName),
 		keyMCPServerTransport.String(s.transport()),
 	}
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 	info := clientInfoFromCtx(ctx, s)
 	attrs = append(attrs, keyMCPClientName.String(info.Name))
 
@@ -518,13 +545,7 @@ func instrumentHandler[In, Out any](s *Last9MCPServer, original sdkmcp.ToolHandl
 	return func(ctx context.Context, req *sdkmcp.CallToolRequest, args In) (*sdkmcp.CallToolResult, any, error) {
 		span := trace.SpanFromContext(ctx)
 
-		// Generate callID before invoking the handler so the timestamp reflects
-		// invocation time, not completion time, enabling accurate correlation.
-		callID := fmt.Sprintf("%s_%d", req.Params.Name, time.Now().UnixNano())
-		span.SetAttributes(
-			keyGenAIToolCallID.String(callID),
-			keyMCPToolCallID.String(callID),
-		)
+		span.SetAttributes(requestIDAttributes(req, true)...)
 
 		if s.cfg.captureToolArgs {
 			addArgsToSpan(span, args)
@@ -602,7 +623,7 @@ func (s *Last9MCPServer) clientInfoFromRequest(req sdkmcp.Request) ClientInfo {
 		}
 	}
 
-	if info.Name == "unknown_client" {
+	if info.Name == "unknown_client" && sdkmcp.HasParams(req) {
 		if p, ok := req.GetParams().(*sdkmcp.InitializeParams); ok && p.ClientInfo.Name != "" {
 			info.Name = p.ClientInfo.Name
 			info.Version = p.ClientInfo.Version
@@ -662,12 +683,11 @@ func (s *Last9MCPServer) stableClientID(info ClientInfo) string {
 	return fmt.Sprintf("%s_%s_%s", info.Name, info.Version, info.Transport)
 }
 
-// removeUnattributedSession bounds per-request state for anonymous stateless
-// clients. Without a stable identity their requests cannot be correlated, and
-// retaining each isolated session until the normal timeout would grow memory
-// with request volume.
-func (s *Last9MCPServer) removeUnattributedSession(info ClientInfo, clientID string) {
-	if info.Name != "unknown_client" || s.transport() == "stdio" || clientID == "" {
+// removeSessionlessRequest bounds state created for stateless HTTP requests.
+// A request without a transport session is not an active MCP session, even
+// when its per-request metadata identifies the caller.
+func (s *Last9MCPServer) removeSessionlessRequest(req sdkmcp.Request, clientID string) {
+	if sessionID(req) != "" || s.transport() == "stdio" || clientID == "" {
 		return
 	}
 	s.sessions.forceRemove(context.Background(), clientID)

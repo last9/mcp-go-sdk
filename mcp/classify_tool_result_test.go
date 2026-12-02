@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -22,6 +23,8 @@ func TestClassifyToolResult(t *testing.T) {
 	}{
 		{"success", &sdkmcp.CallToolResult{}, nil, true, statusSuccess, "", ""},
 		{"returned error", nil, errors.New("connection reset"), false, statusError, errTypeSystem, "connection reset"},
+		{"invalid params", nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "missing city"}, false, statusError, errTypeUser, "missing city"},
+		{"internal error", nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "handler failed"}, false, statusError, errTypeSystem, "handler failed"},
 		{"cancelled", nil, context.Canceled, false, statusCancelled, errTypeCancelled, context.Canceled.Error()},
 		{"wrapped cancellation", nil, fmt.Errorf("tool stopped: %w", context.Canceled), false, statusCancelled, errTypeCancelled, "tool stopped: context canceled"},
 		{"deadline exceeded", nil, context.DeadlineExceeded, false, statusDeadlineExceeded, errTypeDeadlineExceeded, context.DeadlineExceeded.Error()},
