@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [v0.1.8] - 2026-12-02
+
+### Added
+
+- Streamable HTTP spans record JSON-RPC request IDs, with tool-call spans using the request ID for `gen_ai.tool.call.id` and `mcp.tool.call.id` (#76).
+
+### Changed
+
+- Updated `github.com/modelcontextprotocol/go-sdk` to v1.9.0 across the library and examples, preserving `json.Number` structured tool results (#76).
+
+### Fixed
+
+- Invalid-parameter failures are classified as user errors while uncoded and internal handler failures remain system errors (#76).
+- Stateless 2026-07-28 requests, including `server/discover`, no longer create active sessions or retain per-request session state (#76).
+
 ## [v0.1.7] - 2026-11-27
 
 ### Added
