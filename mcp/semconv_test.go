@@ -9,6 +9,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -311,6 +312,87 @@ func TestOperationConditionalAttributes(t *testing.T) {
 				assertConditionalAttrs(t, "span", spans[0].Attributes, tt.want)
 				assertConditionalAttrs(t, metricName, operationDurationAttrsForTest(t, reader, metricName), tt.want)
 			})
+		}
+	}
+}
+
+// TestOperationOutcomeFinalizesSpan checks that every instrumented handler
+// sets error.type and the span status together, so error-rate queries on
+// either signal agree.
+func TestOperationOutcomeFinalizesSpan(t *testing.T) {
+	methods := []struct {
+		name   string
+		method string
+		req    sdkmcp.Request
+	}{
+		{name: "initialize", method: opInitialize, req: initializeRequest()},
+		{name: "discover", method: opServerDiscover, req: &sdkmcp.DiscoverRequest{Params: &sdkmcp.DiscoverParams{}}},
+		{name: "tool", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}},
+		{name: "resource", method: opResourcesRead, req: &sdkmcp.ReadResourceRequest{Params: &sdkmcp.ReadResourceParams{URI: "file:///weather"}}},
+		{name: "prompt", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "weather"}}},
+		{name: "sampling", method: opSamplingCreate, req: samplingRequest()},
+		{name: "ping", method: opPing, req: &sdkmcp.ReadResourceRequest{Params: &sdkmcp.ReadResourceParams{}}},
+	}
+	outcomes := []struct {
+		name          string
+		err           error
+		wantStatus    codes.Code
+		wantErrorType string
+	}{
+		{name: "success", wantStatus: codes.Ok},
+		{name: "JSON-RPC error", err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantStatus: codes.Error, wantErrorType: "-32602"},
+		{name: "non-RPC error", err: errors.New("disk unavailable"), wantStatus: codes.Error, wantErrorType: "*errors.errorString"},
+	}
+	for _, side := range []string{"server", "client"} {
+		for _, m := range methods {
+			if side == "client" && m.method == opServerDiscover {
+				continue // only servers receive discover
+			}
+			for _, o := range outcomes {
+				t.Run(side+"/"+m.name+"/"+o.name, func(t *testing.T) {
+					exp := tracetest.NewInMemoryExporter()
+					tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+					otel.SetTracerProvider(tp)
+					t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+					next := func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+						if m.method == opToolsCall && o.err == nil {
+							return &sdkmcp.CallToolResult{}, nil
+						}
+						return nil, o.err
+					}
+					var invoke sdkmcp.MethodHandler
+					if side == "server" {
+						s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+						if err != nil {
+							t.Fatal(err)
+						}
+						invoke = s.requestMiddleware(next)
+					} else {
+						c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+						if err != nil {
+							t.Fatal(err)
+						}
+						invoke = c.clientMiddleware(next)
+					}
+					_, _ = invoke(context.Background(), m.method, m.req)
+					spans := exp.GetSpans()
+					if len(spans) != 1 {
+						t.Fatalf("got spans %v, want one", spanNames(spans))
+					}
+					if got := spans[0].Status.Code; got != o.wantStatus {
+						t.Errorf("span status = %v, want %v", got, o.wantStatus)
+					}
+					got, ok := findAttr(spans[0].Attributes, keyErrorType)
+					switch {
+					case o.wantErrorType == "" && ok:
+						t.Errorf("%s = %q, want omitted", keyErrorType, got.AsString())
+					case o.wantErrorType != "" && !ok:
+						t.Errorf("missing %s", keyErrorType)
+					case ok && got.AsString() != o.wantErrorType:
+						t.Errorf("%s = %q, want %q", keyErrorType, got.AsString(), o.wantErrorType)
+					}
+				})
+			}
 		}
 	}
 }
