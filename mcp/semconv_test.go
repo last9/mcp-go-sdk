@@ -241,7 +241,9 @@ func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want str
 // conditionalAttrKeys are the request and outcome attributes the shared
 // builder may emit; each matrix row lists the ones it expects and every other
 // key must be omitted.
-var conditionalAttrKeys = []attribute.Key{keyGenAIToolName, keyGenAIPromptName, keyErrorType}
+var conditionalAttrKeys = []attribute.Key{keyGenAIToolName, keyGenAIPromptName, keyErrorType, rpcResponseStatusCode}
+
+const rpcResponseStatusCode = attribute.Key("rpc.response.status_code")
 
 func TestOperationConditionalAttributes(t *testing.T) {
 	toolReq := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}
@@ -263,15 +265,15 @@ func TestOperationConditionalAttributes(t *testing.T) {
 		{name: "tool IsError", method: opToolsCall, req: toolReq, result: &sdkmcp.CallToolResult{IsError: true},
 			want: map[attribute.Key]string{keyGenAIToolName: "weather", keyErrorType: errTypeTool}},
 		{name: "tool JSON-RPC error", method: opToolsCall, req: toolReq, err: invalidParams,
-			want: map[attribute.Key]string{keyGenAIToolName: "weather", keyErrorType: "-32602"}},
+			want: map[attribute.Key]string{keyGenAIToolName: "weather", keyErrorType: "-32602", rpcResponseStatusCode: "-32602"}},
 		{name: "prompt success", method: opPromptsGet, req: promptReq, result: &sdkmcp.GetPromptResult{},
 			want: map[attribute.Key]string{keyGenAIPromptName: "customer-summary"}},
 		{name: "prompt JSON-RPC error", method: opPromptsGet, req: promptReq, err: invalidParams,
-			want: map[attribute.Key]string{keyGenAIPromptName: "customer-summary", keyErrorType: "-32602"}},
+			want: map[attribute.Key]string{keyGenAIPromptName: "customer-summary", keyErrorType: "-32602", rpcResponseStatusCode: "-32602"}},
 		{name: "prompt capture disabled", opts: noPromptCapture, method: opPromptsGet, req: promptReq, result: &sdkmcp.GetPromptResult{},
 			want: map[attribute.Key]string{}},
 		{name: "prompt capture disabled JSON-RPC error", opts: noPromptCapture, method: opPromptsGet, req: promptReq, err: invalidParams,
-			want: map[attribute.Key]string{keyErrorType: "-32602"}},
+			want: map[attribute.Key]string{keyErrorType: "-32602", rpcResponseStatusCode: "-32602"}},
 		{name: "resource non-RPC failure", method: opResourcesRead, req: resourceReq, err: errors.New("disk unavailable"),
 			want: map[attribute.Key]string{keyErrorType: "*errors.errorString"}},
 	}
