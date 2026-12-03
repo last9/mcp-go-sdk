@@ -6,6 +6,10 @@
 
 - Servers can configure cache hints for cacheable results with `WithSetCacheable` without replacing the instrumented upstream server (#78).
 
+### Fixed
+
+- Legacy `initialize` spans and operation-duration metrics retain the request's protocol version before session negotiation completes.
+
 ## [v0.1.8] - 2026-12-02
 
 ### Added
