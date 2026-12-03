@@ -42,7 +42,7 @@ func (s *Last9MCPServer) requestMiddleware(next sdkmcp.MethodHandler) sdkmcp.Met
 		if s.cfg.instrumented(method) {
 			start := time.Now()
 			defer func() {
-				s.inst.serverOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationDurationAttrs(method, protocolVersion, req, result, err)...))
+				s.inst.serverOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(s.cfg.operationDurationAttrs(method, protocolVersion, req, result, err)...))
 			}()
 		}
 		// initialize is special: it sets up the client session before any
@@ -138,7 +138,7 @@ func (s *Last9MCPServer) handleInitialize(ctx context.Context, next sdkmcp.Metho
 	)
 
 	result, err := next(ctx, opInitialize, req)
-	span.SetAttributes(operationConditionalAttrs(opInitialize, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opInitialize, req, result, err)...)
 	return result, err
 }
 
@@ -203,7 +203,7 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 	)
 
 	result, err := next(ctx, opServerDiscover, req)
-	span.SetAttributes(operationConditionalAttrs(opServerDiscover, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opServerDiscover, req, result, err)...)
 	return result, err
 }
 
@@ -249,7 +249,7 @@ func (s *Last9MCPServer) handleToolsCall(ctx context.Context, next sdkmcp.Method
 	start := time.Now()
 	mAttrs := toolAttrs(toolName, s.transport(), info.Name)
 	result, err := next(ctx, opToolsCall, req)
-	span.SetAttributes(operationConditionalAttrs(opToolsCall, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opToolsCall, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.toolDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
@@ -424,7 +424,7 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 	mAttrs := baseAttrs(opResourcesRead, s.transport(), info.Name)
 
 	result, err := next(ctx, opResourcesRead, req)
-	span.SetAttributes(operationConditionalAttrs(opResourcesRead, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opResourcesRead, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.resourceReads.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -470,7 +470,7 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 	mAttrs := promptAttrs(promptName, s.transport(), info.Name)
 
 	result, err := next(ctx, opPromptsGet, req)
-	span.SetAttributes(operationConditionalAttrs(opPromptsGet, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opPromptsGet, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -513,7 +513,7 @@ func (s *Last9MCPServer) handleSamplingCreate(ctx context.Context, next sdkmcp.M
 	mAttrs := baseAttrs(opSamplingCreate, s.transport(), info.Name)
 
 	result, err := next(ctx, opSamplingCreate, req)
-	span.SetAttributes(operationConditionalAttrs(opSamplingCreate, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(opSamplingCreate, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.samplingCreates.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -543,7 +543,7 @@ func (s *Last9MCPServer) handleSimpleOp(ctx context.Context, next sdkmcp.MethodH
 
 	start := time.Now()
 	result, err := next(ctx, method, req)
-	span.SetAttributes(operationConditionalAttrs(method, req, result, err)...)
+	span.SetAttributes(s.cfg.operationConditionalAttrs(method, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(

@@ -84,7 +84,8 @@ func WithDisableResourceCapture() Option {
 	return func(c *config) { c.captureResourceBody = false }
 }
 
-// WithDisablePromptCapture disables recording prompt names and arguments in spans.
+// WithDisablePromptCapture disables recording prompt names and arguments in
+// spans and metrics, including the standard gen_ai.prompt.name attribute.
 func WithDisablePromptCapture() Option {
 	return func(c *config) { c.capturePromptArgs = false }
 }

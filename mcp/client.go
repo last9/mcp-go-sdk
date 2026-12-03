@@ -251,7 +251,7 @@ func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.Meth
 		if c.cfg.instrumented(method) {
 			start := time.Now()
 			defer func() {
-				c.inst.clientOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(operationDurationAttrs(method, protocolVersion, req, result, err)...))
+				c.inst.clientOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(c.cfg.operationDurationAttrs(method, protocolVersion, req, result, err)...))
 			}()
 		}
 		if !c.cfg.instrumented(method) {
@@ -313,7 +313,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 	start := time.Now()
 	mAttrs := toolAttrs(toolName, transport, c.clientName)
 	result, err := next(ctx, opToolsCall, req)
-	span.SetAttributes(operationConditionalAttrs(opToolsCall, req, result, err)...)
+	span.SetAttributes(c.cfg.operationConditionalAttrs(opToolsCall, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.toolDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
@@ -380,7 +380,7 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 	mAttrs := baseAttrs(opResourcesRead, transport, c.clientName)
 
 	result, err := next(ctx, opResourcesRead, req)
-	span.SetAttributes(operationConditionalAttrs(opResourcesRead, req, result, err)...)
+	span.SetAttributes(c.cfg.operationConditionalAttrs(opResourcesRead, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.resourceReads.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -423,7 +423,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 	mAttrs := promptAttrs(promptName, transport, c.clientName)
 
 	result, err := next(ctx, opPromptsGet, req)
-	span.SetAttributes(operationConditionalAttrs(opPromptsGet, req, result, err)...)
+	span.SetAttributes(c.cfg.operationConditionalAttrs(opPromptsGet, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -452,7 +452,7 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 
 	start := time.Now()
 	result, err := next(ctx, method, req)
-	span.SetAttributes(operationConditionalAttrs(method, req, result, err)...)
+	span.SetAttributes(c.cfg.operationConditionalAttrs(method, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(

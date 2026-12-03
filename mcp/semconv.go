@@ -110,14 +110,15 @@ func semanticSpanAttrs(ctx context.Context, method string) []attribute.KeyValue 
 	return operationAttrs(method, protocolVersionFromTelemetryContext(ctx))
 }
 
-func operationDurationAttrs(method, protocolVersion string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
+func (c *config) operationDurationAttrs(method, protocolVersion string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
 	attrs := operationAttrs(method, protocolVersion)
-	return append(attrs, operationConditionalAttrs(method, req, result, err)...)
+	return append(attrs, c.operationConditionalAttrs(method, req, result, err)...)
 }
 
 // operationConditionalAttrs returns request and outcome attributes shared by
-// operation spans and duration points.
-func operationConditionalAttrs(method string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
+// operation spans and duration points. Prompt names follow the prompt capture
+// option because WithDisablePromptCapture is the prompt-name privacy opt-out.
+func (c *config) operationConditionalAttrs(method string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
 	var attrs []attribute.KeyValue
 	if req != nil && req.GetParams() != nil {
 		switch params := req.GetParams().(type) {
@@ -126,7 +127,7 @@ func operationConditionalAttrs(method string, req sdkmcp.Request, result sdkmcp.
 				attrs = append(attrs, keyGenAIToolName.String(params.Name))
 			}
 		case *sdkmcp.GetPromptParams:
-			if params.Name != "" {
+			if c.capturePromptArgs && params.Name != "" {
 				attrs = append(attrs, keyGenAIPromptName.String(params.Name))
 			}
 		}
