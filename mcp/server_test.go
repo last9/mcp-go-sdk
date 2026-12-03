@@ -82,7 +82,7 @@ func TestHandleToolsCall_SpanHasGenAIAttributes(t *testing.T) {
 	}
 
 	requireAttr(t, toolSpan.Attributes, keyGenAISystem, "mcp")
-	requireAttr(t, toolSpan.Attributes, keyGenAIOperationName, opToolsCall)
+	requireAttr(t, toolSpan.Attributes, keyGenAIOperationName, "execute_tool")
 	requireAttr(t, toolSpan.Attributes, keyGenAIToolName, "search")
 	requireAttr(t, toolSpan.Attributes, keyMCPToolName, "search")
 	requireAttr(t, toolSpan.Attributes, keyMCPClientName, "cursor")
@@ -191,7 +191,9 @@ func TestHandleResourcesRead_SpanAttributes(t *testing.T) {
 	sp := spans[0]
 
 	requireAttr(t, sp.Attributes, keyGenAISystem, "mcp")
-	requireAttr(t, sp.Attributes, keyGenAIOperationName, opResourcesRead)
+	if _, ok := findAttr(sp.Attributes, keyGenAIOperationName); ok {
+		t.Errorf("unexpected %s attribute", keyGenAIOperationName)
+	}
 	requireAttr(t, sp.Attributes, keyMCPResourceURI, "file:///data.txt")
 	requireAttr(t, sp.Attributes, keyMCPOperationStatus, statusSuccess)
 }
@@ -231,7 +233,9 @@ func TestHandlePromptsGet_SpanAttributes(t *testing.T) {
 	sp := spans[0]
 
 	requireAttr(t, sp.Attributes, keyGenAISystem, "mcp")
-	requireAttr(t, sp.Attributes, keyGenAIOperationName, opPromptsGet)
+	if _, ok := findAttr(sp.Attributes, keyGenAIOperationName); ok {
+		t.Errorf("unexpected %s attribute", keyGenAIOperationName)
+	}
 	requireAttr(t, sp.Attributes, keyMCPPromptName, "system-prompt")
 	requireAttr(t, sp.Attributes, keyMCPOperationStatus, statusSuccess)
 }

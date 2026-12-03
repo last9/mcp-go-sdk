@@ -126,15 +126,24 @@ func operationRequestIDs(t *testing.T, spans []tracetest.SpanStub) map[string]st
 	t.Helper()
 	ids := make(map[string]string)
 	for _, span := range spans {
-		operation, ok := findAttr(span.Attributes, keyGenAIOperationName)
-		if !ok {
+		operation := operationFromSpanName(span.Name)
+		if operation == "" {
 			continue
 		}
 		if id, ok := findAttr(span.Attributes, keyJSONRPCRequestID); ok {
-			ids[operation.AsString()] = id.AsString()
+			ids[operation] = id.AsString()
 		}
 	}
 	return ids
+}
+
+func operationFromSpanName(name string) string {
+	for _, operation := range []string{opToolsCall, opResourcesRead, opPromptsGet} {
+		if name == operation || strings.HasPrefix(name, operation+" ") {
+			return operation
+		}
+	}
+	return ""
 }
 
 func TestStatelessResourceErrorsAreClassifiedOnClientAndServer(t *testing.T) {
@@ -162,8 +171,7 @@ func TestStatelessResourceErrorsAreClassifiedOnClientAndServer(t *testing.T) {
 	for side, spans := range map[string][]tracetest.SpanStub{"client": clientExp.GetSpans(), "server": serverExp.GetSpans()} {
 		var errorTypes []string
 		for _, span := range spans {
-			operation, ok := findAttr(span.Attributes, keyGenAIOperationName)
-			if !ok || operation.AsString() != opResourcesRead {
+			if operationFromSpanName(span.Name) != opResourcesRead {
 				continue
 			}
 			if errorType, ok := findAttr(span.Attributes, keyMCPErrorType); ok {

@@ -35,7 +35,8 @@ type config struct {
 	// otel.SetMeterProvider. Use this when the host application already
 	// configures its own OTel providers — the server will use whatever global
 	// providers are already registered.
-	skipOTelInit bool
+	skipOTelInit    bool
+	legacyTelemetry bool
 }
 
 func defaultConfig() *config {
@@ -49,7 +50,15 @@ func defaultConfig() *config {
 		instrumentSampling:  true,
 		sessionTimeout:      30 * time.Minute,
 		logLevel:            slog.LevelInfo,
+		legacyTelemetry:     true,
 	}
+}
+
+// WithDisableLegacyTelemetry disables the pre-semconv Last9 metric series.
+// It is intended for migrations after dashboards have moved to the standard
+// MCP operation-duration instruments. Legacy telemetry remains on by default.
+func WithDisableLegacyTelemetry() Option {
+	return func(c *config) { c.legacyTelemetry = false }
 }
 
 // instrumented reports whether method should produce spans and metrics. It is
@@ -81,7 +90,8 @@ func WithDisableResourceCapture() Option {
 	return func(c *config) { c.captureResourceBody = false }
 }
 
-// WithDisablePromptCapture disables recording prompt names and arguments in spans.
+// WithDisablePromptCapture disables recording prompt names and arguments in
+// spans and metrics, including the standard gen_ai.prompt.name attribute.
 func WithDisablePromptCapture() Option {
 	return func(c *config) { c.capturePromptArgs = false }
 }

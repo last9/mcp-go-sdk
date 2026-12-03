@@ -187,15 +187,15 @@ func TestRequestMiddleware_IdentifiedStatelessClientDoesNotRetainSession(t *test
 	}
 }
 
-func TestHandleServerDiscover_AnonymousSessionIsRemoved(t *testing.T) {
+func TestHandleServerDiscover_DoesNotCreateSession(t *testing.T) {
 	s, _ := testInfra(t)
 	s.setTransport("streamable")
 
 	var clientID string
 	next := func(ctx context.Context, _ string, _ sdkmcp.Request) (sdkmcp.Result, error) {
 		clientID = clientIDFromCtx(ctx)
-		if _, ok := s.sessions.getInfo(clientID); !ok {
-			t.Errorf("anonymous discover session %q was not active during the request", clientID)
+		if _, ok := s.sessions.getInfo(clientID); ok {
+			t.Errorf("stateless discover created session %q during the request", clientID)
 		}
 		return &sdkmcp.DiscoverResult{}, nil
 	}
@@ -207,6 +207,6 @@ func TestHandleServerDiscover_AnonymousSessionIsRemoved(t *testing.T) {
 		t.Fatalf("anonymous discover received shared client ID %q", clientID)
 	}
 	if _, ok := s.sessions.getInfo(clientID); ok {
-		t.Fatalf("anonymous discover session %q was retained after the request", clientID)
+		t.Fatalf("stateless discover created session %q", clientID)
 	}
 }

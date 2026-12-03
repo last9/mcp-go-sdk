@@ -10,6 +10,7 @@
 
 ### Added
 
+- Server and client instrumentation emits OpenTelemetry MCP semantic-convention spans and operation-duration histograms alongside default-on legacy telemetry, without session telemetry for stateless 2026-07-28 traffic (#77).
 - Streamable HTTP spans record JSON-RPC request IDs, with tool-call spans using the request ID for `gen_ai.tool.call.id` and `mcp.tool.call.id` (#76).
 
 ### Changed

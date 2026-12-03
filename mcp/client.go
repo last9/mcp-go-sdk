@@ -38,10 +38,11 @@ type Last9MCPClient struct {
 	cfg    *config
 
 	// Server identity — populated after the first Connect() from InitializeResult.
-	mu            sync.RWMutex
-	serverName    string
-	serverVersion string
-	transport     string
+	mu              sync.RWMutex
+	serverName      string
+	serverVersion   string
+	transport       string
+	protocolVersion string
 
 	// Held for Shutdown so we can flush all three OTel pipelines.
 	traceProvider  *sdktrace.TracerProvider
@@ -84,7 +85,7 @@ func NewClientWithOptions(clientName, version string, opts ...Option) (*Last9MCP
 
 	tracerProvider, meterProvider := instrumentationProviders(tp, mp)
 	tracer := tracerProvider.Tracer(clientName)
-	inst, err := initInstruments(meterProvider.Meter(clientName))
+	inst, err := initInstruments(meterProvider.Meter(clientName), cfg.legacyTelemetry)
 	if err != nil {
 		return nil, fmt.Errorf("initializing metric instruments: %w", err)
 	}
@@ -130,10 +131,13 @@ func (c *Last9MCPClient) Connect(ctx context.Context, transport sdkmcp.Transport
 		return nil, err
 	}
 
-	if result := session.InitializeResult(); result != nil && result.ServerInfo != nil {
+	if result := session.InitializeResult(); result != nil {
 		c.mu.Lock()
-		c.serverName = result.ServerInfo.Name
-		c.serverVersion = result.ServerInfo.Version
+		c.protocolVersion = result.ProtocolVersion
+		if result.ServerInfo != nil {
+			c.serverName = result.ServerInfo.Name
+			c.serverVersion = result.ServerInfo.Version
+		}
 		c.mu.Unlock()
 	}
 
@@ -241,7 +245,15 @@ func (c *Last9MCPClient) Shutdown(ctx context.Context) error {
 // Client. It fires before every outgoing RPC, dispatching to operation-specific
 // handlers that create spans and record metrics.
 func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
-	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (result sdkmcp.Result, err error) {
+		protocolVersion := c.requestProtocolVersion(req)
+		ctx = context.WithValue(ctx, protocolVersionContextKey{}, protocolVersion)
+		if c.cfg.instrumented(method) {
+			start := time.Now()
+			defer func() {
+				c.inst.clientOperationDuration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(c.cfg.operationDurationAttrs(method, protocolVersion, req, result, err)...))
+			}()
+		}
 		if !c.cfg.instrumented(method) {
 			return next(ctx, method, req)
 		}
@@ -256,6 +268,15 @@ func (c *Last9MCPClient) clientMiddleware(next sdkmcp.MethodHandler) sdkmcp.Meth
 		}
 		return c.handleClientSimpleOp(ctx, next, method, req)
 	}
+}
+
+func (c *Last9MCPClient) requestProtocolVersion(req sdkmcp.Request) string {
+	if version := requestProtocolVersion(req); version != "" {
+		return version
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.protocolVersion
 }
 
 // connInfo returns the current server name and transport under the read lock.
@@ -275,16 +296,15 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opToolsCall),
 		keyGenAIToolName.String(toolName),
 		keyMCPToolName.String(toolName),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
-	attrs = append(attrs, requestIDAttributes(req, true)...)
+	attrs = append(attrs, semanticSpanAttrs(ctx, opToolsCall)...)
 
-	ctx, span := c.tracer.Start(ctx, toolSpanName(toolName), trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, toolSpanName(toolName), trace.SpanKindClient, req, true, attrs...)
 	defer span.End()
 
 	span.AddEvent("tool.invoked", trace.WithAttributes(keyMCPToolName.String(toolName)))
@@ -292,6 +312,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 	start := time.Now()
 	mAttrs := toolAttrs(toolName, transport, c.clientName)
 	result, err := next(ctx, opToolsCall, req)
+	span.SetAttributes(c.cfg.operationConditionalAttrs(opToolsCall, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.toolDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
@@ -319,6 +340,7 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 			keyMCPOperationStatus.String(opStatus),
 			keyMCPErrorType.String(errType),
 			keyMCPErrorMessage.String(errMsg),
+			keyErrorType.String(operationErrorType(opToolsCall, result, err)),
 		)
 		span.AddEvent("error.occurred", trace.WithAttributes(
 			keyMCPOperationStatus.String(opStatus),
@@ -338,19 +360,18 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opResourcesRead),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
-	attrs = append(attrs, requestIDAttributes(req, false)...)
+	attrs = append(attrs, semanticSpanAttrs(ctx, opResourcesRead)...)
 	if c.cfg.captureResourceBody {
 		if params, ok := req.GetParams().(*sdkmcp.ReadResourceParams); ok {
 			attrs = append(attrs, keyMCPResourceURI.String(params.URI))
 		}
 	}
 
-	ctx, span := c.tracer.Start(ctx, spanName(opResourcesRead), trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, spanName(opResourcesRead), trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()
@@ -363,7 +384,7 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 	c.inst.resourceDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, opResourcesRead, req, result, err)
 	return result, err
 }
 
@@ -372,12 +393,11 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 
 	attrs := []attribute.KeyValue{
 		keyGenAISystem.String(genAISystem),
-		keyGenAIOperationName.String(opPromptsGet),
 		keyMCPServerName.String(serverName),
 		keyMCPServerTransport.String(transport),
 		keyMCPClientName.String(c.clientName),
 	}
-	attrs = append(attrs, requestIDAttributes(req, false)...)
+	attrs = append(attrs, semanticSpanAttrs(ctx, opPromptsGet)...)
 
 	promptName := ""
 	if c.cfg.capturePromptArgs {
@@ -392,7 +412,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 		sName = promptGetSpanName(promptName)
 	}
 
-	ctx, span := c.tracer.Start(ctx, sName, trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, sName, trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()
@@ -403,24 +423,23 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 
 	c.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	c.inst.promptDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
-	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs[:4]...))
+	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(baseAttrs(opPromptsGet, transport, c.clientName)...))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, opPromptsGet, req, result, err)
 	return result, err
 }
 
 func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.MethodHandler, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
 	serverName, transport := c.connInfo()
+	attrs := []attribute.KeyValue{
+		keyGenAISystem.String(genAISystem),
+		keyMCPServerName.String(serverName),
+		keyMCPServerTransport.String(transport),
+		keyMCPClientName.String(c.clientName),
+	}
+	attrs = append(attrs, semanticSpanAttrs(ctx, method)...)
 
-	ctx, span := c.tracer.Start(ctx, spanName(method),
-		trace.WithAttributes(
-			keyGenAISystem.String(genAISystem),
-			keyGenAIOperationName.String(method),
-			keyMCPServerName.String(serverName),
-			keyMCPServerTransport.String(transport),
-			keyMCPClientName.String(c.clientName),
-		),
-	)
+	ctx, span := startOperationSpan(ctx, c.tracer, spanName(method), trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()
@@ -431,7 +450,7 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 		baseAttrs(method, transport, c.clientName)...,
 	))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, method, req, result, err)
 	return result, err
 }
 

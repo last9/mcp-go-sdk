@@ -64,12 +64,14 @@ Your business logic stays exactly as it was. The instrumentation happens around 
 
 ## What you actually get
 
-Every `tools/call`, `resources/read`, `prompts/get`, and `sampling/createMessage` produces a span named after the operation — `mcp tools/call search`, `mcp resources/read`, and so on — with attributes that follow the OpenTelemetry GenAI semantic conventions:
+Every MCP method produces a span named `{mcp.method.name} {target}` when a tool or prompt target exists, and `{mcp.method.name}` otherwise — for example, `tools/call search` and `resources/read` — with attributes pinned to OpenTelemetry semantic-conventions-genai v1.41.0:
 
 ```
 gen_ai.system            = mcp
-gen_ai.operation.name    = tools/call
+gen_ai.operation.name    = execute_tool
 gen_ai.tool.name         = search
+mcp.method.name          = tools/call
+mcp.protocol.version     = 2026-07-28
 mcp.tool.name            = search
 mcp.server.transport     = streamable
 mcp.client.name          = claude-desktop
@@ -96,7 +98,7 @@ Tool calls preserve the remote parent from a valid W3C `traceparent` HTTP header
 
 ### Error classification
 
-A failed `tools/call` records `mcp.operation.status` and `mcp.error.type` on its span, its `error.occurred` event, `mcp.tool.calls.total`, and `mcp.tool.errors.total`. Errors matching `context.Canceled` record `cancelled` for both attributes; errors matching `context.DeadlineExceeded` record `deadline_exceeded`, including wrapped errors. Other Go errors that reach the middleware (a protocol or raw-handler failure) remain `mcp.operation.status=error` and `mcp.error.type=system_error`. An `isError` result remains an `error` with type `user_error` (the tool ran and rejected the call) unless the handler tags it as a server-side failure.
+A failed `tools/call` records `mcp.operation.status` and `mcp.error.type` on its span, its `error.occurred` event, `mcp.tool.calls.total`, and `mcp.tool.errors.total`. Errors matching `context.Canceled` record `cancelled` for both attributes; errors matching `context.DeadlineExceeded` record `deadline_exceeded`, including wrapped errors. Other Go errors that reach the middleware (a protocol or raw-handler failure) remain `mcp.operation.status=error` and `mcp.error.type=system_error`. An `isError` result remains an `error` with legacy type `user_error` (the tool ran and rejected the call) unless the handler tags it as a server-side failure. The standard operation-duration metric and span instead use `error.type=tool_error` for any `isError` result, as required by the pinned semantic conventions.
 
 Typed handlers registered with `RegisterInstrumentedTool` (or `sdkmcp.AddTool`) are the common case here: the go-sdk converts their returned Go `error` into an untagged `isError` result before the middleware sees it, so `return nil, nil, err` records `user_error`. Return `SystemErrorResult` for server-side failures instead:
 
@@ -114,6 +116,8 @@ if err != nil {
 
 | Metric | Type | Description |
 |--------|------|-------------|
+| `mcp.server.operation.duration` | Histogram (seconds) | Every method as observed by the receiver |
+| `mcp.client.operation.duration` | Histogram (seconds) | Every method as observed by the sender |
 | `mcp.tool.calls.total` | Counter | Tool invocations |
 | `mcp.tool.call.duration.seconds` | Histogram | Tool latency |
 | `mcp.tool.errors.total` | Counter | Tool failures |
@@ -127,6 +131,27 @@ if err != nil {
 | `mcp.active.sessions` | Gauge | Clients connected through the `initialize` handshake right now. Drops when the client disconnects, the idle session expires, or the server shuts down. |
 
 Flushed every 10 seconds. Histogram buckets are set to sensible defaults for LLM workloads — not the generic OTel defaults that make P99 charts useless.
+
+The standard histograms use explicit semantic-convention buckets and always
+carry `mcp.method.name`. Tool and prompt operations add `gen_ai.tool.name` or
+`gen_ai.prompt.name` (omitted under `WithDisablePromptCapture`); failures add
+`error.type`, and JSON-RPC error responses also add `rpc.response.status_code`.
+`mcp.protocol.version` is added when negotiated or provided in 2026-07-28
+request metadata. Stateless
+2026-07-28 requests do not emit a session identifier or session-duration metric.
+
+Legacy telemetry remains enabled by default for a migration window. Use
+`WithDisableLegacyTelemetry` after moving dashboards to the standard series.
+The planned next major release will flip that default.
+
+| Legacy | Standard replacement |
+|--------|----------------------|
+| `mcp.server.request.duration.seconds` | `mcp.server.operation.duration` |
+| `mcp.tool.call.duration.seconds` | operation duration + `mcp.method.name=tools/call` |
+| `mcp.resource.read.duration.seconds` | operation duration + `mcp.method.name=resources/read` |
+| `mcp.prompt.get.duration.seconds` | operation duration + `mcp.method.name=prompts/get` |
+| `mcp.sampling.create.duration.seconds` | operation duration + `mcp.method.name=sampling/createMessage` |
+| `mcp.tool.calls.total`, `mcp.tool.errors.total`, family counters | derive counts from operation spans or duration points |
 
 ### Logs
 
@@ -168,6 +193,9 @@ server, err := mcp.NewServerWithOptions("my-server", "1.0.0",
     mcp.WithDisableResources(),
     mcp.WithDisablePrompts(),
     mcp.WithDisableSampling(),
+
+    // Stop emitting the default-on pre-semconv metric names
+    mcp.WithDisableLegacyTelemetry(),
 
     // Your app already initialized OTel — don't let us clobber it
     mcp.WithSkipProviderInit(),
