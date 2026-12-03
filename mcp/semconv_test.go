@@ -222,6 +222,79 @@ func TestGenAIOperationNameMatrix(t *testing.T) {
 	}
 }
 
+func TestSimpleOperationRequestID(t *testing.T) {
+	requestID, err := jsonrpc.MakeID("request-42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		server sdkmcp.Request
+		client sdkmcp.Request
+		wantID string
+	}{
+		{
+			name:   "request",
+			server: &sdkmcp.ListToolsRequest{ID: requestID, Params: &sdkmcp.ListToolsParams{}},
+			client: &sdkmcp.ListRootsRequest{ID: requestID, Params: &sdkmcp.ListRootsParams{}},
+			wantID: "request-42",
+		},
+		{
+			name:   "notification",
+			server: &sdkmcp.ProgressNotificationServerRequest{Params: &sdkmcp.ProgressNotificationParams{}},
+			client: &sdkmcp.ProgressNotificationClientRequest{Params: &sdkmcp.ProgressNotificationParams{}},
+		},
+	}
+
+	for _, side := range []string{"server", "client"} {
+		for _, tt := range tests {
+			t.Run(side+"/"+tt.name, func(t *testing.T) {
+				exp := tracetest.NewInMemoryExporter()
+				tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+				otel.SetTracerProvider(tp)
+				t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+				method := opToolsList
+				req := tt.server
+				var invoke sdkmcp.MethodHandler
+				if side == "server" {
+					s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = s.requestMiddleware(noop)
+				} else {
+					method = opPing
+					req = tt.client
+					c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					if err != nil {
+						t.Fatal(err)
+					}
+					invoke = c.clientMiddleware(noop)
+				}
+
+				if _, err := invoke(context.Background(), method, req); err != nil {
+					t.Fatal(err)
+				}
+				spans := exp.GetSpans()
+				if len(spans) != 1 {
+					t.Fatalf("got spans %v, want one", spanNames(spans))
+				}
+				got, ok := findAttr(spans[0].Attributes, keyJSONRPCRequestID)
+				if tt.wantID == "" {
+					if ok {
+						t.Errorf("%s = %q, want omitted", keyJSONRPCRequestID, got.AsString())
+					}
+				} else if !ok {
+					t.Errorf("missing %s", keyJSONRPCRequestID)
+				} else if got.AsString() != tt.wantID {
+					t.Errorf("%s = %q, want %q", keyJSONRPCRequestID, got.AsString(), tt.wantID)
+				}
+			})
+		}
+	}
+}
+
 func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want string) {
 	t.Helper()
 	got, ok := findAttr(attrs, keyGenAIOperationName)
