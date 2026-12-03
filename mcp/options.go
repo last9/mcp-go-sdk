@@ -102,7 +102,9 @@ func WithSessionTimeout(d time.Duration) Option {
 
 // WithSetCacheable configures the cache-control fields on every cacheable MCP
 // result. The callback receives the request and the result's current cache
-// values, and may set TTLMs and CacheScope.
+// values, and may set TTLMs and CacheScope. The callback must not call any
+// server method because the upstream server may invoke it while holding its
+// internal mutex.
 func WithSetCacheable(setCacheable func(context.Context, sdkmcp.Request, *sdkmcp.Cacheable)) Option {
 	return func(c *config) { c.setCacheable = setCacheable }
 }
