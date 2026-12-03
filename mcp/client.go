@@ -303,9 +303,8 @@ func (c *Last9MCPClient) handleClientToolCall(ctx context.Context, next sdkmcp.M
 		keyMCPClientName.String(c.clientName),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, opToolsCall)...)
-	attrs = append(attrs, requestIDAttributes(req, true)...)
 
-	ctx, span := c.tracer.Start(ctx, toolSpanName(toolName), trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, toolSpanName(toolName), trace.SpanKindClient, req, true, attrs...)
 	defer span.End()
 
 	span.AddEvent("tool.invoked", trace.WithAttributes(keyMCPToolName.String(toolName)))
@@ -366,14 +365,13 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 		keyMCPClientName.String(c.clientName),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, opResourcesRead)...)
-	attrs = append(attrs, requestIDAttributes(req, false)...)
 	if c.cfg.captureResourceBody {
 		if params, ok := req.GetParams().(*sdkmcp.ReadResourceParams); ok {
 			attrs = append(attrs, keyMCPResourceURI.String(params.URI))
 		}
 	}
 
-	ctx, span := c.tracer.Start(ctx, spanName(opResourcesRead), trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, spanName(opResourcesRead), trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()
@@ -400,7 +398,6 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 		keyMCPClientName.String(c.clientName),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, opPromptsGet)...)
-	attrs = append(attrs, requestIDAttributes(req, false)...)
 
 	promptName := ""
 	if c.cfg.capturePromptArgs {
@@ -415,7 +412,7 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 		sName = promptGetSpanName(promptName)
 	}
 
-	ctx, span := c.tracer.Start(ctx, sName, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(attrs...))
+	ctx, span := startOperationSpan(ctx, c.tracer, sName, trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()
@@ -441,12 +438,8 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 		keyMCPClientName.String(c.clientName),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, method)...)
-	attrs = append(attrs, requestIDAttributes(req, false)...)
 
-	ctx, span := c.tracer.Start(ctx, spanName(method),
-		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(attrs...),
-	)
+	ctx, span := startOperationSpan(ctx, c.tracer, spanName(method), trace.SpanKindClient, req, false, attrs...)
 	defer span.End()
 
 	start := time.Now()

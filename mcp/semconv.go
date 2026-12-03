@@ -9,7 +9,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
+
+func startOperationSpan(ctx context.Context, tracer trace.Tracer, name string, kind trace.SpanKind, req sdkmcp.Request, toolCall bool, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
+	attrs = append(attrs, requestIDAttributes(req, toolCall)...)
+	return tracer.Start(ctx, name, trace.WithSpanKind(kind), trace.WithAttributes(attrs...))
+}
 
 // Semantic convention attribute keys.
 //
