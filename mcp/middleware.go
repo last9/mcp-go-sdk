@@ -18,9 +18,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// finalizeSpan sets the canonical span status and mcp.operation.status attribute.
+// finalizeOperationSpan records an operation's outcome on its span: the
+// conditional request and error attributes, mcp.operation.status, and the span
+// status, always together so attribute- and status-based error rates agree.
 // Used by every handler except tools/call, which inspects CallToolResult.IsError.
-func finalizeSpan(span trace.Span, err error) {
+func (c *config) finalizeOperationSpan(span trace.Span, method string, req sdkmcp.Request, result sdkmcp.Result, err error) {
+	span.SetAttributes(c.operationConditionalAttrs(method, req, result, err)...)
 	if err != nil {
 		_, opStatus, errType := classifyOperationError(err)
 		span.RecordError(err)
@@ -138,7 +141,7 @@ func (s *Last9MCPServer) handleInitialize(ctx context.Context, next sdkmcp.Metho
 	)
 
 	result, err := next(ctx, opInitialize, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(opInitialize, req, result, err)...)
+	s.cfg.finalizeOperationSpan(span, opInitialize, req, result, err)
 	return result, err
 }
 
@@ -203,7 +206,7 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 	)
 
 	result, err := next(ctx, opServerDiscover, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(opServerDiscover, req, result, err)...)
+	s.cfg.finalizeOperationSpan(span, opServerDiscover, req, result, err)
 	return result, err
 }
 
@@ -424,14 +427,13 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 	mAttrs := baseAttrs(opResourcesRead, s.transport(), info.Name)
 
 	result, err := next(ctx, opResourcesRead, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(opResourcesRead, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.resourceReads.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	s.inst.resourceDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 
-	finalizeSpan(span, err)
+	s.cfg.finalizeOperationSpan(span, opResourcesRead, req, result, err)
 	if err == nil {
 		span.AddEvent("resource.read.completed")
 	}
@@ -470,14 +472,13 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 	mAttrs := promptAttrs(promptName, s.transport(), info.Name)
 
 	result, err := next(ctx, opPromptsGet, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(opPromptsGet, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	s.inst.promptDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(baseAttrs(opPromptsGet, s.transport(), info.Name)...))
 
-	finalizeSpan(span, err)
+	s.cfg.finalizeOperationSpan(span, opPromptsGet, req, result, err)
 	return result, err
 }
 
@@ -513,14 +514,13 @@ func (s *Last9MCPServer) handleSamplingCreate(ctx context.Context, next sdkmcp.M
 	mAttrs := baseAttrs(opSamplingCreate, s.transport(), info.Name)
 
 	result, err := next(ctx, opSamplingCreate, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(opSamplingCreate, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.samplingCreates.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	s.inst.samplingDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 
-	finalizeSpan(span, err)
+	s.cfg.finalizeOperationSpan(span, opSamplingCreate, req, result, err)
 	return result, err
 }
 
@@ -543,14 +543,13 @@ func (s *Last9MCPServer) handleSimpleOp(ctx context.Context, next sdkmcp.MethodH
 
 	start := time.Now()
 	result, err := next(ctx, method, req)
-	span.SetAttributes(s.cfg.operationConditionalAttrs(method, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
 		baseAttrs(method, s.transport(), info.Name)...,
 	))
 
-	finalizeSpan(span, err)
+	s.cfg.finalizeOperationSpan(span, method, req, result, err)
 	return result, err
 }
 

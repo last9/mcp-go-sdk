@@ -380,14 +380,13 @@ func (c *Last9MCPClient) handleClientResourceRead(ctx context.Context, next sdkm
 	mAttrs := baseAttrs(opResourcesRead, transport, c.clientName)
 
 	result, err := next(ctx, opResourcesRead, req)
-	span.SetAttributes(c.cfg.operationConditionalAttrs(opResourcesRead, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.resourceReads.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	c.inst.resourceDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, opResourcesRead, req, result, err)
 	return result, err
 }
 
@@ -423,14 +422,13 @@ func (c *Last9MCPClient) handleClientPromptGet(ctx context.Context, next sdkmcp.
 	mAttrs := promptAttrs(promptName, transport, c.clientName)
 
 	result, err := next(ctx, opPromptsGet, req)
-	span.SetAttributes(c.cfg.operationConditionalAttrs(opPromptsGet, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
 	c.inst.promptDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
 	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(baseAttrs(opPromptsGet, transport, c.clientName)...))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, opPromptsGet, req, result, err)
 	return result, err
 }
 
@@ -452,14 +450,13 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 
 	start := time.Now()
 	result, err := next(ctx, method, req)
-	span.SetAttributes(c.cfg.operationConditionalAttrs(method, req, result, err)...)
 	duration := time.Since(start)
 
 	c.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
 		baseAttrs(method, transport, c.clientName)...,
 	))
 
-	finalizeSpan(span, err)
+	c.cfg.finalizeOperationSpan(span, method, req, result, err)
 	return result, err
 }
 
