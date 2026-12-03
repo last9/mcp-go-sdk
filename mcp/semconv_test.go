@@ -295,6 +295,46 @@ func TestSimpleOperationRequestID(t *testing.T) {
 	}
 }
 
+func TestSpecialServerOperationRequestID(t *testing.T) {
+	requestID, err := jsonrpc.MakeID("request-42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialize := initializeRequest()
+	initialize.ID = requestID
+	sampling := samplingRequest()
+	sampling.ID = requestID
+
+	for _, tt := range []struct {
+		name    string
+		method  string
+		request sdkmcp.Request
+	}{
+		{name: "initialize", method: opInitialize, request: initialize},
+		{name: "sampling", method: opSamplingCreate, request: sampling},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			otel.SetTracerProvider(tp)
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+			s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.requestMiddleware(noop)(context.Background(), tt.method, tt.request); err != nil {
+				t.Fatal(err)
+			}
+			spans := exp.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("got spans %v, want one", spanNames(spans))
+			}
+			requireAttr(t, spans[0].Attributes, keyJSONRPCRequestID, "request-42")
+		})
+	}
+}
+
 func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want string) {
 	t.Helper()
 	got, ok := findAttr(attrs, keyGenAIOperationName)
