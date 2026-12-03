@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // config holds server observability configuration populated by Option funcs.
@@ -21,6 +24,9 @@ type config struct {
 
 	// Session lifecycle timeout.
 	sessionTimeout time.Duration
+
+	// Cache policy applied by the upstream server to cacheable results.
+	setCacheable func(context.Context, sdkmcp.Request, *sdkmcp.Cacheable)
 
 	// Minimum severity of the SDK's own log records.
 	logLevel slog.Level
@@ -102,6 +108,15 @@ func WithDisableSamplingCapture() Option {
 // automatic cleanup. Default: 30 minutes.
 func WithSessionTimeout(d time.Duration) Option {
 	return func(c *config) { c.sessionTimeout = d }
+}
+
+// WithSetCacheable configures the cache-control fields on every cacheable MCP
+// result. The callback receives the request and the result's current cache
+// values, and may set TTLMs and CacheScope. The callback must not call any
+// server method because the upstream server may invoke it while holding its
+// internal mutex.
+func WithSetCacheable(setCacheable func(context.Context, sdkmcp.Request, *sdkmcp.Cacheable)) Option {
+	return func(c *config) { c.setCacheable = setCacheable }
 }
 
 // WithQueryTimeout is retained for source compatibility.

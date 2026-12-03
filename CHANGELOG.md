@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Servers can configure cache hints for cacheable results with `WithSetCacheable` without replacing the instrumented upstream server (#78).
+
 ## [v0.1.8] - 2026-12-02
 
 ### Added
