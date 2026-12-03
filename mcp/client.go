@@ -441,6 +441,7 @@ func (c *Last9MCPClient) handleClientSimpleOp(ctx context.Context, next sdkmcp.M
 		keyMCPClientName.String(c.clientName),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, method)...)
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 
 	ctx, span := c.tracer.Start(ctx, spanName(method),
 		trace.WithSpanKind(trace.SpanKindClient),

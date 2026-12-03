@@ -535,6 +535,7 @@ func (s *Last9MCPServer) handleSimpleOp(ctx context.Context, next sdkmcp.MethodH
 		keyMCPClientName.String(info.Name),
 	}
 	attrs = append(attrs, semanticSpanAttrs(ctx, method)...)
+	attrs = append(attrs, requestIDAttributes(req, false)...)
 	ctx, span := s.tracer.Start(ctx, spanName(method),
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attrs...),
