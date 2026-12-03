@@ -29,6 +29,7 @@ var (
 	keyGenAIPromptName    = attribute.Key("gen_ai.prompt.name")
 	keyGenAIToolCallID    = attribute.Key("gen_ai.tool.call.id")
 	keyGenAIRequestModel  = attribute.Key("gen_ai.request.model")
+	keyJSONRPCRequestID   = attribute.Key("jsonrpc.request.id")
 
 	// MCP server identity
 	keyMCPServerName      = attribute.Key("mcp.server.name")

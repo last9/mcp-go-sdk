@@ -155,7 +155,7 @@ func TestRequestMiddleware_AnonymousStatelessClientsAreIsolated(t *testing.T) {
 	}
 }
 
-func TestRequestMiddleware_IdentifiedStatelessClientRetainsSession(t *testing.T) {
+func TestRequestMiddleware_IdentifiedStatelessClientDoesNotRetainSession(t *testing.T) {
 	s, _ := testInfra(t)
 	s.setTransport("streamable")
 
@@ -182,8 +182,8 @@ func TestRequestMiddleware_IdentifiedStatelessClientRetainsSession(t *testing.T)
 	if clientID == "" || clientID == "unknown_client" {
 		t.Fatalf("identified call received invalid client ID %q", clientID)
 	}
-	if _, ok := s.sessions.getInfo(clientID); !ok {
-		t.Fatalf("identified session %q was removed after the request", clientID)
+	if _, ok := s.sessions.getInfo(clientID); ok {
+		t.Fatalf("identified stateless request was retained as session %q", clientID)
 	}
 }
 

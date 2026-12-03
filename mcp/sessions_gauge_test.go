@@ -150,6 +150,25 @@ func TestActiveSessions_DecrementsWhenStreamableClientDisconnects(t *testing.T) 
 	waitForActiveSessions(t, reader, 0)
 }
 
+func TestActiveSessions_StatelessTrafficIsNotCounted(t *testing.T) {
+	s, reader := gaugeInfra(t)
+	srv := httptest.NewServer(s.NewStreamableHTTPHandler(&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	defer srv.Close()
+
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "cursor", Version: "1.0"}, nil)
+	cs, err := client.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer cs.Close()
+	if _, err := cs.ListTools(context.Background(), nil); err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if got := activeSessions(t, reader); got != 0 {
+		t.Fatalf("mcp.active.sessions after stateless discover and tools/list = %d, want 0", got)
+	}
+}
+
 func TestActiveSessions_DecrementsWhenIdleSessionExpires(t *testing.T) {
 	s, reader := gaugeInfra(t)
 

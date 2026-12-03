@@ -7,7 +7,7 @@ replace github.com/last9/mcp-go-sdk => ../../
 require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/last9/mcp-go-sdk v0.0.0-20250910083701-92cac4e03b04
-	github.com/modelcontextprotocol/go-sdk v1.7.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 )
 
 require (
