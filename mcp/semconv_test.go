@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -237,22 +238,42 @@ func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want str
 	}
 }
 
+// conditionalAttrKeys are the request and outcome attributes the shared
+// builder may emit; each matrix row lists the ones it expects and every other
+// key must be omitted.
+var conditionalAttrKeys = []attribute.Key{keyGenAIToolName, keyGenAIPromptName, keyErrorType}
+
 func TestOperationConditionalAttributes(t *testing.T) {
+	toolReq := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}
+	promptReq := &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "customer-summary"}}
+	resourceReq := &sdkmcp.ReadResourceRequest{Params: &sdkmcp.ReadResourceParams{URI: "file:///weather"}}
+	invalidParams := &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}
+	noPromptCapture := []Option{WithDisablePromptCapture()}
 	tests := []struct {
-		name        string
-		method      string
-		req         sdkmcp.Request
-		result      sdkmcp.Result
-		err         error
-		wantKey     string
-		wantValue   string
-		wantErrType string
+		name   string
+		opts   []Option
+		method string
+		req    sdkmcp.Request
+		result sdkmcp.Result
+		err    error
+		want   map[attribute.Key]string
 	}{
-		{name: "tool success", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{}, wantKey: "gen_ai.tool.name", wantValue: "weather"},
-		{name: "tool IsError", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{IsError: true}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: errTypeTool},
-		{name: "tool JSON-RPC error", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: "-32602"},
-		{name: "prompt success", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, result: &sdkmcp.GetPromptResult{}, wantKey: "gen_ai.prompt.name", wantValue: "summary"},
-		{name: "prompt JSON-RPC error", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.prompt.name", wantValue: "summary", wantErrType: "-32602"},
+		{name: "tool success", method: opToolsCall, req: toolReq, result: &sdkmcp.CallToolResult{},
+			want: map[attribute.Key]string{keyGenAIToolName: "weather"}},
+		{name: "tool IsError", method: opToolsCall, req: toolReq, result: &sdkmcp.CallToolResult{IsError: true},
+			want: map[attribute.Key]string{keyGenAIToolName: "weather", keyErrorType: errTypeTool}},
+		{name: "tool JSON-RPC error", method: opToolsCall, req: toolReq, err: invalidParams,
+			want: map[attribute.Key]string{keyGenAIToolName: "weather", keyErrorType: "-32602"}},
+		{name: "prompt success", method: opPromptsGet, req: promptReq, result: &sdkmcp.GetPromptResult{},
+			want: map[attribute.Key]string{keyGenAIPromptName: "customer-summary"}},
+		{name: "prompt JSON-RPC error", method: opPromptsGet, req: promptReq, err: invalidParams,
+			want: map[attribute.Key]string{keyGenAIPromptName: "customer-summary", keyErrorType: "-32602"}},
+		{name: "prompt capture disabled", opts: noPromptCapture, method: opPromptsGet, req: promptReq, result: &sdkmcp.GetPromptResult{},
+			want: map[attribute.Key]string{}},
+		{name: "prompt capture disabled JSON-RPC error", opts: noPromptCapture, method: opPromptsGet, req: promptReq, err: invalidParams,
+			want: map[attribute.Key]string{keyErrorType: "-32602"}},
+		{name: "resource non-RPC failure", method: opResourcesRead, req: resourceReq, err: errors.New("disk unavailable"),
+			want: map[attribute.Key]string{keyErrorType: "*errors.errorString"}},
 	}
 	for _, side := range []string{"server", "client"} {
 		for _, tt := range tests {
@@ -264,16 +285,17 @@ func TestOperationConditionalAttributes(t *testing.T) {
 				otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 				t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 				next := func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) { return tt.result, tt.err }
+				opts := append([]Option{WithSkipProviderInit(), WithDisableLegacyTelemetry()}, tt.opts...)
 				var invoke sdkmcp.MethodHandler
 				metricName := "mcp." + side + ".operation.duration"
 				if side == "server" {
-					s, err := NewServerWithOptions("test-server", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					s, err := NewServerWithOptions("test-server", "1.0", opts...)
 					if err != nil {
 						t.Fatal(err)
 					}
 					invoke = s.requestMiddleware(next)
 				} else {
-					c, err := NewClientWithOptions("test-client", "1.0", WithSkipProviderInit(), WithDisableLegacyTelemetry())
+					c, err := NewClientWithOptions("test-client", "1.0", opts...)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -284,16 +306,25 @@ func TestOperationConditionalAttributes(t *testing.T) {
 				if len(spans) != 1 {
 					t.Fatalf("got spans %v, want one", spanNames(spans))
 				}
-				requireAttr(t, spans[0].Attributes, attribute.Key(tt.wantKey), tt.wantValue)
-				if tt.wantErrType != "" {
-					requireAttr(t, spans[0].Attributes, keyErrorType, tt.wantErrType)
-				}
-				attrs := operationDurationAttrsForTest(t, reader, metricName)
-				requireAttr(t, attrs, attribute.Key(tt.wantKey), tt.wantValue)
-				if tt.wantErrType != "" {
-					requireAttr(t, attrs, attribute.Key("error.type"), tt.wantErrType)
-				}
+				assertConditionalAttrs(t, "span", spans[0].Attributes, tt.want)
+				assertConditionalAttrs(t, metricName, operationDurationAttrsForTest(t, reader, metricName), tt.want)
 			})
+		}
+	}
+}
+
+func assertConditionalAttrs(t *testing.T, source string, attrs []attribute.KeyValue, want map[attribute.Key]string) {
+	t.Helper()
+	for _, key := range conditionalAttrKeys {
+		got, ok := findAttr(attrs, key)
+		wantValue, wanted := want[key]
+		switch {
+		case !wanted && ok:
+			t.Errorf("%s: %s = %q, want omitted", source, key, got.AsString())
+		case wanted && !ok:
+			t.Errorf("%s: missing %s", source, key)
+		case wanted && got.AsString() != wantValue:
+			t.Errorf("%s: %s = %q, want %q", source, key, got.AsString(), wantValue)
 		}
 	}
 }
