@@ -111,6 +111,13 @@ func semanticSpanAttrs(ctx context.Context, method string) []attribute.KeyValue 
 
 func operationDurationAttrs(method, protocolVersion string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
 	attrs := operationAttrs(method, protocolVersion)
+	return append(attrs, operationConditionalAttrs(method, req, result, err)...)
+}
+
+// operationConditionalAttrs returns request and outcome attributes shared by
+// operation spans and duration points.
+func operationConditionalAttrs(method string, req sdkmcp.Request, result sdkmcp.Result, err error) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
 	if req != nil && req.GetParams() != nil {
 		switch params := req.GetParams().(type) {
 		case *sdkmcp.CallToolParamsRaw:

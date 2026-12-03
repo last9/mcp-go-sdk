@@ -135,7 +135,9 @@ func (s *Last9MCPServer) handleInitialize(ctx context.Context, next sdkmcp.Metho
 		"client.version", info.Version,
 	)
 
-	return next(ctx, opInitialize, req)
+	result, err := next(ctx, opInitialize, req)
+	span.SetAttributes(operationConditionalAttrs(opInitialize, req, result, err)...)
+	return result, err
 }
 
 // registerSession stores a newly initialized session and counts it in
@@ -198,7 +200,9 @@ func (s *Last9MCPServer) handleServerDiscover(ctx context.Context, next sdkmcp.M
 		"client.version", info.Version,
 	)
 
-	return next(ctx, opServerDiscover, req)
+	result, err := next(ctx, opServerDiscover, req)
+	span.SetAttributes(operationConditionalAttrs(opServerDiscover, req, result, err)...)
+	return result, err
 }
 
 func (s *Last9MCPServer) handleToolsCall(ctx context.Context, next sdkmcp.MethodHandler, req sdkmcp.Request) (sdkmcp.Result, error) {
@@ -242,6 +246,7 @@ func (s *Last9MCPServer) handleToolsCall(ctx context.Context, next sdkmcp.Method
 	start := time.Now()
 	mAttrs := toolAttrs(toolName, s.transport(), info.Name)
 	result, err := next(ctx, opToolsCall, req)
+	span.SetAttributes(operationConditionalAttrs(opToolsCall, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.toolDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(mAttrs...))
@@ -390,6 +395,7 @@ func (s *Last9MCPServer) handleResourcesRead(ctx context.Context, next sdkmcp.Me
 	mAttrs := baseAttrs(opResourcesRead, s.transport(), info.Name)
 
 	result, err := next(ctx, opResourcesRead, req)
+	span.SetAttributes(operationConditionalAttrs(opResourcesRead, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.resourceReads.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -439,6 +445,7 @@ func (s *Last9MCPServer) handlePromptsGet(ctx context.Context, next sdkmcp.Metho
 	mAttrs := promptAttrs(promptName, s.transport(), info.Name)
 
 	result, err := next(ctx, opPromptsGet, req)
+	span.SetAttributes(operationConditionalAttrs(opPromptsGet, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.promptGets.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -481,6 +488,7 @@ func (s *Last9MCPServer) handleSamplingCreate(ctx context.Context, next sdkmcp.M
 	mAttrs := baseAttrs(opSamplingCreate, s.transport(), info.Name)
 
 	result, err := next(ctx, opSamplingCreate, req)
+	span.SetAttributes(operationConditionalAttrs(opSamplingCreate, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.samplingCreates.Add(ctx, 1, metric.WithAttributes(mAttrs...))
@@ -510,6 +518,7 @@ func (s *Last9MCPServer) handleSimpleOp(ctx context.Context, next sdkmcp.MethodH
 
 	start := time.Now()
 	result, err := next(ctx, method, req)
+	span.SetAttributes(operationConditionalAttrs(method, req, result, err)...)
 	duration := time.Since(start)
 
 	s.inst.requestDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
