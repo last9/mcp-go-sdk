@@ -3,7 +3,9 @@ package mcp
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,6 +18,72 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
+
+func TestServerHandshakeProtocolTelemetry(t *testing.T) {
+	for _, tc := range []struct{ version, method string }{
+		{"2025-11-25", "initialize"},
+		{"2026-07-28", "server/discover"},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			reader := sdkmetric.NewManualReader()
+			mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			oldTracer, oldMeter := otel.GetTracerProvider(), otel.GetMeterProvider()
+			otel.SetTracerProvider(tp)
+			otel.SetMeterProvider(mp)
+			t.Cleanup(func() {
+				otel.SetTracerProvider(oldTracer)
+				otel.SetMeterProvider(oldMeter)
+				_ = tp.Shutdown(context.Background())
+				_ = mp.Shutdown(context.Background())
+			})
+			s, err := NewServerWithOptions("test-server", "1", WithSkipProviderInit())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+			host := httptest.NewServer(s.NewStreamableHTTPHandler(&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+			defer host.Close()
+			client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "handshake-test", Version: "1"}, nil)
+			session, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: host.URL}, &sdkmcp.ClientSessionOptions{ProtocolVersion: tc.version})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			foundSpan := false
+			for _, span := range exp.GetSpans() {
+				if span.Name == tc.method {
+					foundSpan = true
+					requireAttr(t, span.Attributes, keyMCPProtocolVersion, tc.version)
+				}
+			}
+			var metrics metricdata.ResourceMetrics
+			if err := reader.Collect(ctx, &metrics); err != nil {
+				t.Fatal(err)
+			}
+			foundDuration := false
+			for _, scope := range metrics.ScopeMetrics {
+				for _, metric := range scope.Metrics {
+					if metric.Name != "mcp.server.operation.duration" {
+						continue
+					}
+					for _, point := range metric.Data.(metricdata.Histogram[float64]).DataPoints {
+						if operation, _ := point.Attributes.Value(keyMCPMethodName); operation.AsString() == tc.method {
+							foundDuration = true
+							requireAttr(t, point.Attributes.ToSlice(), keyMCPProtocolVersion, tc.version)
+						}
+					}
+				}
+			}
+			if !foundSpan || !foundDuration {
+				t.Fatalf("handshake telemetry missing: span=%v duration=%v", foundSpan, foundDuration)
+			}
+		})
+	}
+}
 
 func TestServerSemanticConventionTelemetry(t *testing.T) {
 	exp := tracetest.NewInMemoryExporter()

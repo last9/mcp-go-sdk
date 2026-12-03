@@ -96,7 +96,9 @@ func requestProtocolVersion(req sdkmcp.Request) string {
 		return ""
 	}
 	if r, ok := req.(interface{ ProtocolVersion() string }); ok {
-		return r.ProtocolVersion()
+		if version := r.ProtocolVersion(); version != "" {
+			return version
+		}
 	}
 	if params := req.GetParams(); params != nil {
 		if initialize, ok := params.(*sdkmcp.InitializeParams); ok {
