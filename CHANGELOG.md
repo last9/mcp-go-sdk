@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Legacy `initialize` spans and operation-duration metrics retain the request's protocol version before session negotiation completes.
+- Legacy `initialize` spans and operation-duration metrics retain the request's protocol version before session negotiation completes (#85).
 
 ## [v0.1.8] - 2026-12-02
 
