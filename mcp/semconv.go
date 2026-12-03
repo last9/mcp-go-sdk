@@ -67,6 +67,8 @@ var (
 	keyMCPErrorType       = attribute.Key("mcp.error.type")
 	keyMCPErrorMessage    = attribute.Key("mcp.error.message")
 	keyErrorType          = attribute.Key("error.type")
+	// keyRPCResponseStatusCode carries the JSON-RPC error code of a failed response.
+	keyRPCResponseStatusCode = attribute.Key("rpc.response.status_code")
 )
 
 // gen_ai.system value for MCP.
@@ -135,14 +137,16 @@ func (c *config) operationConditionalAttrs(method string, req sdkmcp.Request, re
 	if errorType := operationErrorType(method, result, err); errorType != "" {
 		attrs = append(attrs, keyErrorType.String(errorType))
 	}
+	if code, ok := jsonRPCErrorCode(err); ok {
+		attrs = append(attrs, keyRPCResponseStatusCode.String(code))
+	}
 	return attrs
 }
 
 func operationErrorType(method string, result sdkmcp.Result, err error) string {
 	if err != nil {
-		var rpcErr *jsonrpc.Error
-		if errors.As(err, &rpcErr) {
-			return strconv.FormatInt(rpcErr.Code, 10)
+		if code, ok := jsonRPCErrorCode(err); ok {
+			return code
 		}
 		return fmt.Sprintf("%T", err)
 	}
@@ -152,6 +156,15 @@ func operationErrorType(method string, result sdkmcp.Result, err error) string {
 		}
 	}
 	return ""
+}
+
+// jsonRPCErrorCode returns the JSON-RPC error code carried by err, if any.
+func jsonRPCErrorCode(err error) (string, bool) {
+	var rpcErr *jsonrpc.Error
+	if !errors.As(err, &rpcErr) {
+		return "", false
+	}
+	return strconv.FormatInt(rpcErr.Code, 10), true
 }
 
 // MCP method strings as received in the receiving middleware.

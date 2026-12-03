@@ -135,8 +135,9 @@ Flushed every 10 seconds. Histogram buckets are set to sensible defaults for LLM
 The standard histograms use explicit semantic-convention buckets and always
 carry `mcp.method.name`. Tool and prompt operations add `gen_ai.tool.name` or
 `gen_ai.prompt.name` (omitted under `WithDisablePromptCapture`); failures add
-`error.type`. `mcp.protocol.version` is
-added when negotiated or provided in 2026-07-28 request metadata. Stateless
+`error.type`, and JSON-RPC error responses also add `rpc.response.status_code`.
+`mcp.protocol.version` is added when negotiated or provided in 2026-07-28
+request metadata. Stateless
 2026-07-28 requests do not emit a session identifier or session-duration metric.
 
 Legacy telemetry remains enabled by default for a migration window. Use
