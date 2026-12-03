@@ -237,7 +237,7 @@ func assertGenAIOperationName(t *testing.T, attrs []attribute.KeyValue, want str
 	}
 }
 
-func TestOperationDurationConditionalAttributes(t *testing.T) {
+func TestOperationConditionalAttributes(t *testing.T) {
 	tests := []struct {
 		name        string
 		method      string
@@ -252,12 +252,17 @@ func TestOperationDurationConditionalAttributes(t *testing.T) {
 		{name: "tool IsError", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, result: &sdkmcp.CallToolResult{IsError: true}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: errTypeTool},
 		{name: "tool JSON-RPC error", method: opToolsCall, req: &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{Name: "weather"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.tool.name", wantValue: "weather", wantErrType: "-32602"},
 		{name: "prompt success", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, result: &sdkmcp.GetPromptResult{}, wantKey: "gen_ai.prompt.name", wantValue: "summary"},
+		{name: "prompt JSON-RPC error", method: opPromptsGet, req: &sdkmcp.GetPromptRequest{Params: &sdkmcp.GetPromptParams{Name: "summary"}}, err: &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid params"}, wantKey: "gen_ai.prompt.name", wantValue: "summary", wantErrType: "-32602"},
 	}
 	for _, side := range []string{"server", "client"} {
 		for _, tt := range tests {
 			t.Run(side+"/"+tt.name, func(t *testing.T) {
+				exp := tracetest.NewInMemoryExporter()
+				tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
 				reader := sdkmetric.NewManualReader()
+				otel.SetTracerProvider(tp)
 				otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+				t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 				next := func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) { return tt.result, tt.err }
 				var invoke sdkmcp.MethodHandler
 				metricName := "mcp." + side + ".operation.duration"
@@ -275,6 +280,14 @@ func TestOperationDurationConditionalAttributes(t *testing.T) {
 					invoke = c.clientMiddleware(next)
 				}
 				_, _ = invoke(context.Background(), tt.method, tt.req)
+				spans := exp.GetSpans()
+				if len(spans) != 1 {
+					t.Fatalf("got spans %v, want one", spanNames(spans))
+				}
+				requireAttr(t, spans[0].Attributes, attribute.Key(tt.wantKey), tt.wantValue)
+				if tt.wantErrType != "" {
+					requireAttr(t, spans[0].Attributes, keyErrorType, tt.wantErrType)
+				}
 				attrs := operationDurationAttrsForTest(t, reader, metricName)
 				requireAttr(t, attrs, attribute.Key(tt.wantKey), tt.wantValue)
 				if tt.wantErrType != "" {
