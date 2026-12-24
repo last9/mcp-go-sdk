@@ -2,19 +2,23 @@
 
 ## [Unreleased]
 
-### Added
+## [v0.1.10] - 2026-12-24
 
-- Servers can configure cache hints for cacheable results with `WithSetCacheable` without replacing the instrumented upstream server (#78).
+### Fixed
+
+- A stdio batch that reuses the ID of a batched call still awaiting its reply now gets a `-32600` error instead of ending the session. Servers that wrap the stdio transport in their own type can apply the same check with `RejectReusedBatchIDs` (#89).
+
+## [v0.1.9] - 2026-12-03
 
 ### Fixed
 
 - Legacy `initialize` spans and operation-duration metrics retain the request's protocol version before session negotiation completes (#85).
-- A stdio batch that reuses the ID of a batched call still awaiting its reply now gets a `-32600` error instead of ending the session. Servers that wrap the stdio transport in their own type can apply the same check with `RejectReusedBatchIDs` (#89).
 
 ## [v0.1.8] - 2026-12-02
 
 ### Added
 
+- Servers can configure cache hints for cacheable results with `WithSetCacheable` without replacing the instrumented upstream server (#78).
 - Server and client instrumentation emits OpenTelemetry MCP semantic-convention spans and operation-duration histograms alongside default-on legacy telemetry, without session telemetry for stateless 2026-07-28 traffic (#77).
 - Streamable HTTP spans record JSON-RPC request IDs, with tool-call spans using the request ID for `gen_ai.tool.call.id` and `mcp.tool.call.id` (#76).
 
