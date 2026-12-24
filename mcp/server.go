@@ -204,7 +204,7 @@ func (s *Last9MCPServer) Serve(ctx context.Context, transport sdkmcp.Transport) 
 
 	// Whether Run fails or the client simply goes away, every session it
 	// served is over, so release them all.
-	err := s.Server.Run(ctx, transport)
+	err := s.Server.Run(ctx, RejectReusedBatchIDs(transport))
 	if err != nil {
 		s.logger.ErrorContext(ctx, "mcp server error", "err", err)
 	}

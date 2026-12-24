@@ -9,6 +9,7 @@
 ### Fixed
 
 - Legacy `initialize` spans and operation-duration metrics retain the request's protocol version before session negotiation completes (#85).
+- A stdio batch that reuses the ID of a batched call still awaiting its reply now gets a `-32600` error instead of ending the session. Servers that wrap the stdio transport in their own type can apply the same check with `RejectReusedBatchIDs` (#89).
 
 ## [v0.1.8] - 2026-12-02
 
